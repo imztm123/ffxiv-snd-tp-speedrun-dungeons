@@ -16,7 +16,8 @@
 | 89 级「星海潜航」闪击 | 89～100 级练级，跳过小怪只打 3 个 Boss | `978` | [`Star_ocean_89.lua`](Star_ocean_89.lua) |
 | 100 级「军工要地」刷本 | 满级刷本，含道中小怪战 + 宝箱 | `1345` | [`The_Clyteum_100.lua`](The_Clyteum_100.lua) |
 
-> 仓库名是 89 本时期起的（`ffxiv-star-ocean-89-snd-script`），没改是为了不让已在 SND 里导入的宏 `Auto Update` 失效。现在这里是两个本的合集，直接按下面的 URL 导对应文件即可。
+> 仓库：`imztm123/ffxiv-snd-tp-speedrun-dungeons`（原名 `ffxiv-star-ocean-89-snd-script`，已改名）。
+> 旧地址的网页 / API 链接会自动 301 跳转到新仓库，`raw` 旧链接也仍然可用，所以之前导入的宏 `Auto Update` 不会断；想用干净的新地址，把宏里的 `GitHub URL` 换成下面的即可。
 
 ---
 
@@ -52,13 +53,13 @@
    **89 级 星海潜航：**
 
    ```text
-   https://github.com/imztm123/ffxiv-star-ocean-89-snd-script/blob/main/Star_ocean_89.lua
+   https://github.com/imztm123/ffxiv-snd-tp-speedrun-dungeons/blob/main/Star_ocean_89.lua
    ```
 
    **100 级 军工要地：**
 
    ```text
-   https://github.com/imztm123/ffxiv-star-ocean-89-snd-script/blob/main/The_Clyteum_100.lua
+   https://github.com/imztm123/ffxiv-snd-tp-speedrun-dungeons/blob/main/The_Clyteum_100.lua
    ```
 
 4. 点击 **`Create`** 即可自动拉取并创建脚本（仓库更新后，点编辑器工具栏右侧的 🔔 会提示有新版本，点一下即可更新）。
