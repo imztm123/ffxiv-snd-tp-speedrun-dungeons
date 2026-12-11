@@ -97,7 +97,7 @@ local function IsDead()
 end
 
 local function IsBusy()
-    return CheckCond(45) or CheckCond(51)
+    return CheckCond(35) or CheckCond(45) or CheckCond(51)
 end
 
 local function SafeTeleport(x, y, z)
@@ -116,11 +116,64 @@ local function WaitClearAggro(timeout)
         if GetZoneId() ~= ZONE_ID or IsDead() then
             return
         end
-        yield("/wait 0.5")
-        elapsed = elapsed + 0.5
+        yield("/wait 0.3")
+        elapsed = elapsed + 0.3
     end
     yield("/wait 1.0")
     yield("/echo [路线] 仇恨已清干净，继续前进")
+end
+
+local function GetPlayerPos()
+    local ok, pos = pcall(function()
+        if Entity ~= nil and Entity.Player ~= nil and Entity.Player.Position ~= nil then
+            return Entity.Player.Position
+        end
+        if Svc.Objects ~= nil and Svc.Objects.LocalPlayer ~= nil and Svc.Objects.LocalPlayer.Position ~= nil then
+            return Svc.Objects.LocalPlayer.Position
+        end
+        return nil
+    end)
+    if ok then
+        return pos
+    end
+    return nil
+end
+
+local function CountNearbyTrustNPCs(maxDist)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return 0
+    end
+    local maxDistSq = maxDist * maxDist
+    local ok, count = pcall(function()
+        local n = 0
+        local len = Svc.Objects.Length
+        if type(len) ~= "number" then
+            return 0
+        end
+        for i = 0, len - 1 do
+            local obj = Svc.Objects[i]
+            if obj ~= nil and obj.SubKind == 9 then
+                local kindStr = tostring(obj.ObjectKind)
+                if string.find(kindStr, "BattleNpc") or kindStr == "2" then
+                    local pos = obj.Position
+                    if pos ~= nil then
+                        local dx = pos.X - pPos.X
+                        local dy = pos.Y - pPos.Y
+                        local dz = pos.Z - pPos.Z
+                        if (dx * dx + dy * dy + dz * dz) <= maxDistSq then
+                            n = n + 1
+                        end
+                    end
+                end
+            end
+        end
+        return n
+    end)
+    if ok and type(count) == "number" then
+        return count
+    end
+    return 0
 end
 
 local function WaitForTrustNPCs(timeout)
@@ -129,37 +182,15 @@ local function WaitForTrustNPCs(timeout)
         if GetZoneId() ~= ZONE_ID or IsDead() then
             return
         end
-        local ok, nearCount = pcall(function()
-            local count = 0
-            local lp = Svc.ClientState.LocalPlayer
-            if lp == nil then
-                return 0
-            end
-            local pPos = lp.Position
-            if Svc.Party ~= nil and Svc.Party.Length > 1 then
-                for i = 0, Svc.Party.Length - 1 do
-                    local member = Svc.Party[i]
-                    if member ~= nil then
-                        local pos = member.Position or (member.GameObject and member.GameObject.Position)
-                        if pos ~= nil then
-                            local dx = pos.X - pPos.X
-                            local dz = pos.Z - pPos.Z
-                            local distSq = dx * dx + dz * dz
-                            if distSq > 0.01 and distSq < 225 then
-                                count = count + 1
-                            end
-                        end
-                    end
-                end
-            end
-            return count
-        end)
-        if ok and nearCount >= 2 and elapsed >= 1.5 then
+        local nearCount = CountNearbyTrustNPCs(15.0)
+        if nearCount >= 3 then
+            yield(string.format("/echo [路线] 亲信NPC已到位 (%d/3, 耗时 %.1f秒)", nearCount, elapsed))
             return
         end
-        yield("/wait 0.5")
-        elapsed = elapsed + 0.5
+        yield("/wait 0.3")
+        elapsed = elapsed + 0.3
     end
+    yield(string.format("/echo [路线] 等待亲信NPC超时 (当前到位 %d/3)，继续执行", CountNearbyTrustNPCs(15.0)))
 end
 
 local function GetTargetName()
