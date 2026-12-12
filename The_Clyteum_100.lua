@@ -4,7 +4,7 @@
 -- 使用说明：
 -- 1. 剧情辅助器快捷键需设为 [ (OEM_4)，并提前手动打开选中一次【军工要地】
 -- 2. 本副本包含道中小怪战，建议在 ACR 中开启自动减伤，并确认 Bossmod 已支持 7.5 军工要地机制
--- 3. 自修请自备暗物质
+-- 3. 自修请自备暗物质，且确保角色未处于骑乘或忙碌状态
 -- 4. NPC修需附近有维修NPC，在下方配置区把名字填好，并确认维修在第几项（菜单行号从0开始数）
 -- ==========================================
 
@@ -227,29 +227,84 @@ end
 
 local function RepairBySelf()
     yield("/echo [阶段1] 正在执行能工巧匠自修...")
-    yield('/generalaction "修理"')
-    local t = 0
-    while not IsAddonReady("Repair") and t < 3.0 do
-        yield("/wait 0.2")
-        t = t + 0.2
-    end
-    if IsAddonReady("Repair") then
-        yield("/callback Repair true 0")
-        yield("/wait 0.5")
-        if IsAddonReady("SelectYesno") then
-            yield("/callback SelectYesno true 0")
-            yield("/wait 0.8")
-        end
-        yield("/callback Repair true -1")
+
+    local busyWait = 0
+    while (IsBusy() or InCombat()) and busyWait < 5.0 do
         yield("/wait 0.3")
-        yield("/echo [阶段1] 自修完成！")
-    else
-        yield("/echo [阶段1] 未能打开修理面板，请检查暗物质或通用技能")
+        busyWait = busyWait + 0.3
     end
+
+    local cmds = { "/gaction 修理", "/通用技能 修理", "/gaction 修理" }
+    for attempt = 1, 3 do
+        if IsAddonReady("Repair") then
+            break
+        end
+        yield(cmds[attempt])
+        local t = 0
+        while not IsAddonReady("Repair") and t < 2.5 do
+            yield("/wait 0.2")
+            t = t + 0.2
+        end
+    end
+
+    if not IsAddonReady("Repair") then
+        yield("/echo [阶段1] 未能打开修理面板，请检查是否骑乘/忙碌，或手动在聊天框试一下 /gaction 修理")
+        return false
+    end
+
+    yield("/wait 0.3")
+    yield("/callback Repair true 0")
+
+    local tYes = 0
+    while not IsAddonReady("SelectYesno") and tYes < 2.0 do
+        local stillNeed = CheckNeedRepair(REPAIR_THRESHOLD)
+        if not stillNeed then
+            break
+        end
+        yield("/wait 0.2")
+        tYes = tYes + 0.2
+    end
+
+    if IsAddonReady("SelectYesno") then
+        yield("/callback SelectYesno true 0")
+        yield("/wait 0.6")
+    end
+
+    local waitDone = 0
+    while waitDone < 8.0 do
+        local stillNeed = CheckNeedRepair(REPAIR_THRESHOLD)
+        local casting = CheckCond(27)
+        if not stillNeed and not casting and waitDone >= 0.9 then
+            break
+        end
+        yield("/wait 0.3")
+        waitDone = waitDone + 0.3
+    end
+
+    if IsAddonReady("Repair") then
+        yield("/callback Repair true -1")
+        yield("/wait 0.8")
+    end
+
+    local stillNeed, leftCount = CheckNeedRepair(REPAIR_THRESHOLD)
+    if stillNeed then
+        yield(string.format("/echo [阶段1] 自修未完成：仍有 %d 件装备低于 %d%%，请检查暗物质或生产职业等级", leftCount, REPAIR_THRESHOLD))
+        return false
+    end
+
+    yield("/echo [阶段1] 自修完成并校验通过！")
+    return true
 end
 
 local function RepairByNPC()
     yield("/echo [阶段1] 正在前往NPC修装备...")
+
+    local busyWait = 0
+    while (IsBusy() or InCombat()) and busyWait < 5.0 do
+        yield("/wait 0.3")
+        busyWait = busyWait + 0.3
+    end
+
     if USE_XTP_TPLOAD then
         yield("/tpload")
         yield("/wait 0.8")
@@ -260,61 +315,99 @@ local function RepairByNPC()
 
     local targetName = GetTargetName()
     if targetName == nil then
-        yield("/echo [阶段1] 附近未找到【" .. REPAIR_NPC_NAME .. "】，跳过本轮修理")
-    else
-        yield("/ftptotar")
-        yield("/wait 0.5")
-        yield("/interact")
-        yield("/wait 0.8")
-
-        if IsAddonReady("Talk") then
-            yield("/callback Talk true 0")
-            yield("/wait 0.5")
-        end
-
-        if IsAddonReady("SelectIconString") then
-            yield("/callback SelectIconString true " .. tostring(REPAIR_MENU_INDEX))
-            yield("/wait 0.6")
-        elseif IsAddonReady("SelectString") then
-            yield("/callback SelectString true " .. tostring(REPAIR_MENU_INDEX))
-            yield("/wait 0.6")
-        end
-
-        local t = 0
-        while not IsAddonReady("Repair") and t < 3.0 do
-            yield("/wait 0.2")
-            t = t + 0.2
-        end
-
-        if IsAddonReady("Repair") then
-            yield("/callback Repair true 0")
-            yield("/wait 0.5")
-            if IsAddonReady("SelectYesno") then
-                yield("/callback SelectYesno true 0")
-                yield("/wait 0.8")
-            end
-            yield("/callback Repair true -1")
-            yield("/wait 0.3")
-            yield("/echo [阶段1] NPC修理完成！")
-        else
-            yield("/echo [阶段1] 已对话但未能打开修理面板，请检查 REPAIR_MENU_INDEX 行号")
-        end
+        yield("/echo [阶段1] 附近未找到【" .. REPAIR_NPC_NAME .. "】，无法完成修理")
+        return false
     end
+
+    yield("/ftptotar")
+    yield("/wait 0.5")
+    yield("/interact")
+    yield("/wait 0.8")
+
+    local talkTry = 0
+    while IsAddonReady("Talk") and talkTry < 3 do
+        yield("/callback Talk true 0")
+        yield("/wait 0.5")
+        talkTry = talkTry + 1
+    end
+
+    if IsAddonReady("SelectIconString") then
+        yield("/callback SelectIconString true " .. tostring(REPAIR_MENU_INDEX))
+        yield("/wait 0.6")
+    elseif IsAddonReady("SelectString") then
+        yield("/callback SelectString true " .. tostring(REPAIR_MENU_INDEX))
+        yield("/wait 0.6")
+    end
+
+    local t = 0
+    while not IsAddonReady("Repair") and t < 3.0 do
+        yield("/wait 0.2")
+        t = t + 0.2
+    end
+
+    if not IsAddonReady("Repair") then
+        yield("/echo [阶段1] 已对话但未能打开修理面板，请检查 REPAIR_MENU_INDEX 行号")
+        return false
+    end
+
+    yield("/wait 0.3")
+    yield("/callback Repair true 0")
+
+    local tYes = 0
+    while not IsAddonReady("SelectYesno") and tYes < 2.0 do
+        local stillNeed = CheckNeedRepair(REPAIR_THRESHOLD)
+        if not stillNeed then
+            break
+        end
+        yield("/wait 0.2")
+        tYes = tYes + 0.2
+    end
+
+    if IsAddonReady("SelectYesno") then
+        yield("/callback SelectYesno true 0")
+        yield("/wait 0.6")
+    end
+
+    local waitDone = 0
+    while waitDone < 5.0 do
+        local stillNeed = CheckNeedRepair(REPAIR_THRESHOLD)
+        if not stillNeed and waitDone >= 0.6 then
+            break
+        end
+        yield("/wait 0.3")
+        waitDone = waitDone + 0.3
+    end
+
+    if IsAddonReady("Repair") then
+        yield("/callback Repair true -1")
+        yield("/wait 0.8")
+    end
+
+    local stillNeed, leftCount = CheckNeedRepair(REPAIR_THRESHOLD)
+    if stillNeed then
+        yield(string.format("/echo [阶段1] NPC修理未完成：仍有 %d 件装备低于 %d%%，请检查金币或菜单设置", leftCount, REPAIR_THRESHOLD))
+        return false
+    end
+
+    yield("/echo [阶段1] NPC修理完成并校验通过！")
+    return true
 end
 
 local function AutoRepair()
     local need, count = CheckNeedRepair(REPAIR_THRESHOLD)
     if not need then
         yield(string.format("/echo [阶段1] 所有装备耐久均高于 %d%%，直接排本", REPAIR_THRESHOLD))
+        return true
+    end
+
+    yield(string.format("/echo [阶段1] 检测到 %d 件装备耐久低于 %d%%，触发修理（模式：%s）", count, REPAIR_THRESHOLD, REPAIR_MODE))
+    if REPAIR_MODE == "npc" then
+        return RepairByNPC()
+    elseif REPAIR_MODE == "self" then
+        return RepairBySelf()
     else
-        yield(string.format("/echo [阶段1] 检测到 %d 件装备耐久低于 %d%%，触发修理（模式：%s）", count, REPAIR_THRESHOLD, REPAIR_MODE))
-        if REPAIR_MODE == "npc" then
-            RepairByNPC()
-        elseif REPAIR_MODE == "self" then
-            RepairBySelf()
-        else
-            yield("/echo [阶段1] REPAIR_MODE 配置有误，请填写 npc 或 self")
-        end
+        yield("/echo [阶段1] REPAIR_MODE 配置有误，请填写 npc 或 self")
+        return false
     end
 end
 
@@ -509,7 +602,11 @@ for run = 1, MAX_RUNS do
     yield(string.format("/echo [脚本] ====== 开始第 %d / %d 轮 ======", run, MAX_RUNS))
 
     if GetZoneId() ~= ZONE_ID then
-        AutoRepair()
+        local repairOk = AutoRepair()
+        if not repairOk then
+            yield("/echo [脚本] 修理未完成，已自动停止脚本，避免打断修理或坏装进本！")
+            break
+        end
         QueueDutySupport()
     end
 
