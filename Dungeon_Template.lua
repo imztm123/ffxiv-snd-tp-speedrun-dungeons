@@ -1,5 +1,6 @@
--- FF14 国服剧情辅助器刷本模板 (SND v15.20 + XTP + Bossmod + ACR)
--- 用法：把剧情辅助器快捷键设为 [ ，手动打开选中一次目标副本再启动；只改下面【配置】和【路线】两块就行。
+-- FF14 国服剧情辅助器通用刷本模板 (SND v15.20 + XTP + Bossmod + ACR)
+-- 兼容闪击跳怪本与清小怪本。
+-- 用法：把剧情辅助器快捷键设为 [ ，手动打开选中一次目标副本再启动；只改【配置】和【路线】两块就行。
 
 -- ==================== 1. 基础配置 ====================
 local Config = {
@@ -15,24 +16,31 @@ local Config = {
 }
 
 -- ==================== 2. 副本路线 ====================
--- 照着顺序一行写一个点，常用动作：
---   s.Wait(x, y, z, 秒数)              瞬移后等几秒
---   s.WaitNpc(x, y, z, "备注")         等3个亲信队友传过来（默认最多等15秒，也可在后面加秒数）
---   s.Fight(x, y, z, "备注")           清小怪，打完脱战才走
---   s.Boss(x, y, z, "老一")            打Boss，打完自动摸附近箱子
+-- 按顺序一行写一个点，闪击本和清怪本按需混用：
+--   s.Wait(x, y, z, 秒数, "备注")      普通等待（高空中转、等过图/滑梯、不拉怪的触发点）
+--   s.Pull(x, y, z, 秒数, "备注")      拉怪/触发定点等待（期间防自动走位、突进拉偏或吞传送）
+--   s.WaitNpc(x, y, z, "备注")         等3个亲信队友传过来（默认最多等15秒，可再加秒数）
+--   s.Fight(x, y, z, "备注")           清小怪（打完脱战才走；若空场没怪会自动跳过，也可用作防漏怪回跳）
+--   s.Boss(x, y, z, "老一")            打Boss，打完自动摸箱（若没刷出怪进不了战会直接中止本轮）
 --   s.Reset(x, y, z)                   回安全点脱战清仇恨
 --   s.ResetNpc(x, y, z, "备注")        先脱战，再等亲信传过来
 --   s.Chest(x, y, z)                   单独摸一次箱子（箱子离Boss太远时用）
 --   s.Cutscene(x, y, z)                关底过场/退本前缓冲
 local function Route(s)
-    -- 下面这几行是示例，换成你自己抓的坐标即可：
-    -- s.WaitNpc(-805.0087, 0.3000, 864.0624, "起点")
-    -- s.Wait(-804.7700, 0.0000, 806.3196, 5)
-    -- s.Fight(-805.9538, 0.0000, 801.1730, "第一波小怪")
-    -- s.Reset(-3.0425, 200.0000, 598.6243)
+    -- 闪击本示例（只跳怪打Boss）：
+    -- s.Wait(-3.0425, 200.0000, 598.6243, 2, "起点")
+    -- s.Reset(-3.0425, 200.0000, 598.6243, "回起点清仇恨")
+    -- s.WaitNpc(-5.7527, 164.0000, 493.7488, "老一门前")
     -- s.Boss(-6.5740, 164.0000, 458.6206, "老一")
-    -- s.Chest(-614.4762, 0.0000, 557.6616)
-    -- s.Cutscene(759.9755, 61.0664, -744.4114)
+
+    -- 清怪本示例（连拉两批怪 + 防漏怪兜底）：
+    -- s.WaitNpc(-805.0087, 0.3000, 864.0624, "起点")
+    -- s.Pull(562.6063, 6.0269, -218.6480, 3.0, "拉第一批")
+    -- s.Pull(542.6068, 6.0001, -277.7454, 3.5, "拉第二批")
+    -- s.Fight(562.6437, 6.0269, -204.4862, "回NPC身边清怪")
+    -- s.Fight(542.6068, 6.0001, -277.7454, "保险回跳防漏怪", 3.5)
+    -- s.Boss(759.8558, 61.0000, -809.8893, "老三")
+    -- s.Cutscene(759.9755, 61.0664, -744.4114, "通关出口")
 end
 
 -- ==================== 以下为通用逻辑，换本一般不用动 ====================
@@ -47,12 +55,12 @@ local function safe(fn, fallback)
     return fallback
 end
 
-local function getZone()   return safe(function() return Svc.ClientState.TerritoryType end, 0) end
-local function cond(id)    return safe(function() return Svc.Condition[id] == true end, false) end
-local function addonOk(n)  return safe(function() local a = Addons.GetAddon(n) return a ~= nil and a.Ready end, false) end
-local function inCombat()  return cond(26) end
-local function isDead()    return cond(2) end
-local function isBusy()    return cond(35) or cond(45) or cond(51) end
+local function getZone()  return safe(function() return Svc.ClientState.TerritoryType end, 0) end
+local function cond(id)   return safe(function() return Svc.Condition[id] == true end, false) end
+local function addonOk(n) return safe(function() local a = Addons.GetAddon(n) return a ~= nil and a.Ready end, false) end
+local function inCombat() return cond(26) end
+local function isDead()   return cond(2) end
+local function isBusy()   return cond(35) or cond(45) or cond(51) end
 
 local function targetName()
     return safe(function()
@@ -93,6 +101,28 @@ local function getPlayerPos()
     end, nil)
 end
 
+local function distSqTo(x, y, z)
+    local p = getPlayerPos()
+    if not p then return 0 end
+    local dx, dy, dz = p.X - x, p.Y - y, p.Z - z
+    return dx * dx + dy * dy + dz * dz
+end
+
+-- 等待期间盯紧坐标，偏离超过 2.5 米立刻拉回，防自动走位/突进拽跑或传送被吞
+local function waitPinned(x, y, z, sec)
+    local t, step = 0, 0.35
+    while t < sec do
+        if getZone() ~= Config.ZoneId or isDead() then return end
+        if distSqTo(x, y, z) > 6.25 then
+            yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, Config.ZoneId))
+        end
+        local dt = math.min(step, sec - t)
+        if dt <= 0 then break end
+        yield(string.format("/wait %.2f", dt))
+        t = t + dt
+    end
+end
+
 -- 剧情辅助器里 Svc.Party 是空的，直接扫对象表里 SubKind == 9 的亲信NPC
 local function countTrustNpcs(range)
     local p = getPlayerPos()
@@ -119,8 +149,7 @@ local function countTrustNpcs(range)
     end, 0)
 end
 
-local function waitTrustNpcs(timeout, note)
-    if note ~= "" then log("[路线] 等亲信到位: " .. note) end
+local function waitTrustNpcs(timeout)
     local t = 0
     while t < timeout do
         if getZone() ~= Config.ZoneId or isDead() then return end
@@ -185,7 +214,6 @@ local function repairBySelf()
         yield("/wait 0.6")
     end
 
-    -- 等修理读条结束且耐久刷上去
     local t = 0
     while t < 8.0 do
         if not checkRepair(Config.RepairAt) and not cond(27) and t >= 0.9 then
@@ -326,7 +354,7 @@ end
 
 local function waitCombat(engageTimeout, attackDelay, note, isBoss)
     local tag = isBoss and "[Boss]" or "[小怪]"
-    if note ~= "" then log(tag .. " 开打: " .. note) end
+    if note ~= "" then log(tag .. " 准备开打: " .. note) end
 
     local t = 0
     while not inCombat() and t < engageTimeout do
@@ -338,6 +366,15 @@ local function waitCombat(engageTimeout, attackDelay, note, isBoss)
         end
         yield("/wait 0.5")
         t = t + 0.5
+    end
+
+    if not inCombat() then
+        if isBoss then
+            log(tag .. " 警告：没触发战斗，可能前面漏怪卡进度了，中止本轮")
+            return false
+        end
+        log(tag .. " 没触发战斗（可能已清空或未刷怪），继续下一步")
+        return true
     end
 
     while inCombat() do
@@ -413,73 +450,68 @@ local function leaveDuty()
     yield("/wait 2.0")
 end
 
--- -------------------- 路线执行器 --------------------
-local aborted = false
+-- -------------------- 路线构建与执行 --------------------
+local plan = {}
+local function add(kind, x, y, z, a, b, defaultSec)
+    local sec, note = parseArgs(a, b, defaultSec)
+    plan[#plan + 1] = { kind = kind, x = x, y = y, z = z, sec = sec, note = note }
+end
 
-local function tp(x, y, z)
-    if aborted or getZone() ~= Config.ZoneId or isDead() then
-        aborted = true
-        return false
+local Step = {
+    Wait     = function(x, y, z, a, b) add("wait",      x, y, z, a, b, 1.0)  end,
+    Pull     = function(x, y, z, a, b) add("pull",      x, y, z, a, b, 2.0)  end,
+    WaitNpc  = function(x, y, z, a, b) add("wait_npc",  x, y, z, a, b, 15.0) end,
+    Reset    = function(x, y, z, a, b) add("reset",     x, y, z, a, b, 12.0) end,
+    ResetNpc = function(x, y, z, a, b) add("reset_npc", x, y, z, a, b, 15.0) end,
+    Fight    = function(x, y, z, a, b) add("fight",     x, y, z, a, b, 3.0)  end,
+    Boss     = function(x, y, z, a, b) add("boss",      x, y, z, a, b, 10.0) end,
+    Chest    = function(x, y, z, a, b) add("chest",     x, y, z, a, b, 1.0)  end,
+    Cutscene = function(x, y, z, a, b) add("cutscene",  x, y, z, a, b, 10.0) end,
+}
+
+local function runRoute()
+    for i, p in ipairs(plan) do
+        if getZone() ~= Config.ZoneId or isDead() then return end
+
+        local label = p.note ~= "" and p.note or p.kind
+        log(string.format("[路线 %d/%d] %s", i, #plan, label))
+
+        yield(string.format("/stp %.4f %.4f %.4f %d", p.x, p.y, p.z, Config.ZoneId))
+        yield("/wait 0.35")
+
+        if p.kind == "wait" then
+            yield("/wait " .. tostring(p.sec))
+        elseif p.kind == "pull" then
+            waitPinned(p.x, p.y, p.z, p.sec)
+        elseif p.kind == "wait_npc" then
+            waitTrustNpcs(p.sec)
+        elseif p.kind == "reset" then
+            waitClearAggro(p.sec, 1.0)
+        elseif p.kind == "reset_npc" then
+            if inCombat() then waitClearAggro(10.0, 0.5) end
+            waitTrustNpcs(p.sec)
+        elseif p.kind == "fight" then
+            if not waitCombat(p.sec, 0.8, p.note, false) then return end
+        elseif p.kind == "boss" then
+            if not waitCombat(p.sec, 1.5, p.note, true) then return end
+        elseif p.kind == "chest" then
+            lootChests()
+        elseif p.kind == "cutscene" then
+            yield("/wait 2.0")
+            waitUntil(function() return not isBusy() end, p.sec, 0.5)
+        end
     end
-    yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, Config.ZoneId))
-    yield("/wait 0.35")
-    return true
-end
-
-local Step = {}
-
-function Step.Wait(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec = parseArgs(a, b, 1.0)
-    yield("/wait " .. tostring(sec))
-end
-
-function Step.WaitNpc(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec, note = parseArgs(a, b, 15.0)
-    waitTrustNpcs(sec, note)
-end
-
-function Step.Reset(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec = parseArgs(a, b, 12.0)
-    waitClearAggro(sec, 1.0)
-end
-
-function Step.ResetNpc(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec, note = parseArgs(a, b, 15.0)
-    if inCombat() then waitClearAggro(10.0, 0.5) end
-    waitTrustNpcs(sec, note)
-end
-
-function Step.Fight(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec, note = parseArgs(a, b, 3.0)
-    if not waitCombat(sec, 1.0, note, false) then aborted = true end
-end
-
-function Step.Boss(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec, note = parseArgs(a, b, 10.0)
-    if not waitCombat(sec, 1.5, note, true) then aborted = true end
-end
-
-function Step.Chest(x, y, z)
-    if not tp(x, y, z) then return end
-    lootChests()
-end
-
-function Step.Cutscene(x, y, z, a, b)
-    if not tp(x, y, z) then return end
-    local sec = parseArgs(a, b, 10.0)
-    yield("/wait 2.0")
-    waitUntil(function() return not isBusy() end, sec, 0.5)
 end
 
 -- -------------------- 主循环 --------------------
+Route(Step)
+
 if Config.ZoneId == 0 then
     log("[脚本] 请先在顶部 Config 里填好副本的 ZoneId！")
+    return
+end
+if #plan == 0 then
+    log("[脚本] Route 里还没有填路线点位！")
     return
 end
 
@@ -495,8 +527,7 @@ for run = 1, Config.MaxRuns do
     end
 
     if getZone() == Config.ZoneId then
-        aborted = false
-        Route(Step)
+        runRoute()
     end
 
     if getZone() == Config.ZoneId then
