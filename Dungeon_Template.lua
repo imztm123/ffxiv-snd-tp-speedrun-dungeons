@@ -8,8 +8,8 @@ local Config = {
     Name          = "新副本",    -- 聊天框提示用，随便填
     MaxRuns       = 50,         -- 刷几轮停
 
-    LootMidChests = false,      -- 清完道中小怪后顺手开周围道中箱子（清怪本可改 true，闪击跳怪本务必保持 false）
-    MidChestRange = 45.0,       -- 道中宝箱扫描半径（米）；漏箱可调大，若误引下一波怪请调小
+    LootMidChests = false,      -- 道中自动开箱开关：true = 清完小怪顺手开周围箱子（适合清怪本），false = 关闭、只开Boss箱（闪击跳怪本务必填 false）
+    MidChestRange = 45.0,       -- 道中宝箱扫描半径（米，仅 LootMidChests = true 时生效）；漏箱可调大，误引怪请调小
 
     RepairAt      = 30,         -- 耐久低于多少%才修
     RepairMode    = "npc",      -- "npc" 找商人修 / "self" 自己用暗物质修
@@ -328,6 +328,8 @@ local function autoRepair()
 end
 
 -- -------------------- 摸箱 & 战斗 --------------------
+local runLootedChests = {}
+
 local function isChestOpenable(o)
     return safe(function() return o ~= nil and o.IsTargetable == true end, false)
 end
@@ -347,7 +349,7 @@ local function findChest(maxDist, skip)
                     local pos = o.Position
                     local dy = pos.Y - p.Y
                     if math.abs(dy) <= 15.0 then
-                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
                         if not (skip and skip[key]) then
                             local dx, dz = pos.X - p.X, pos.Z - p.Z
                             local d2 = dx * dx + dy * dy + dz * dz
@@ -363,14 +365,13 @@ local function findChest(maxDist, skip)
     return best
 end
 
--- 用实测稳定的内置 Interact 接口开箱，替代不可靠的 /interact
+-- 靠近箱子 3 米内且选中后调用内置 Interact，整轮记录已交互过的箱子防独占绿装反复点
 local function lootChests(maxDist, waitBefore, isMidChest)
     maxDist = maxDist or 25.0
     if waitBefore and waitBefore > 0 then
         yield(string.format("/wait %.2f", waitBefore))
     end
 
-    local tried, skip = {}, {}
     for _ = 1, 6 do
         if getZone() ~= Config.ZoneId or isDead() then return end
         if isMidChest and inCombat() then
@@ -378,27 +379,39 @@ local function lootChests(maxDist, waitBefore, isMidChest)
             return
         end
 
-        local chest = findChest(maxDist, skip)
+        local chest = findChest(maxDist, runLootedChests)
         if not chest then break end
 
         local pos = chest.Position
-        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
-        tried[key] = (tried[key] or 0) + 1
-
+        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
         log(string.format("[宝箱] 开启%s宝箱...", isMidChest and "道中" or ""))
-        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, Config.ZoneId))
-        yield("/wait 0.8")
 
-        if not pcall(function() Svc.Targets.Target = chest end) then
-            yield("/target 宝箱")
+        local interacted = false
+        for _ = 1, 2 do
+            yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, Config.ZoneId))
+            yield("/wait 0.8")
+
+            if distSqTo(pos.X, pos.Y, pos.Z) <= 9.0 then
+                if not pcall(function() Svc.Targets.Target = chest end) then
+                    yield("/target 宝箱")
+                end
+                yield("/wait 0.3")
+
+                local tName = targetName()
+                if tName and string.find(tName, "宝箱") then
+                    local okInt = pcall(function() Entity.Target:Interact() end)
+                    if okInt then
+                        yield("/wait 1.0")
+                        interacted = true
+                        break
+                    end
+                end
+            end
         end
-        yield("/wait 0.3")
 
-        pcall(function() Entity.Target:Interact() end)
-        yield("/wait 1.2")
-
-        if not isChestOpenable(chest) or tried[key] >= 2 then
-            skip[key] = true
+        runLootedChests[key] = true
+        if not interacted then
+            log("[宝箱] 两次未能靠近或选中该宝箱，跳过")
         end
     end
 end
@@ -526,6 +539,7 @@ local Step = {
 }
 
 local function runRoute()
+    runLootedChests = {}
     for i, p in ipairs(plan) do
         if getZone() ~= Config.ZoneId or isDead() then return end
 

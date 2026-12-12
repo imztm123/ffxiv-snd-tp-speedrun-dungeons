@@ -139,6 +139,17 @@ local function GetPlayerPos()
     return nil
 end
 
+local function DistSqTo(x, y, z)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return 0
+    end
+    local dx = pPos.X - x
+    local dy = pPos.Y - y
+    local dz = pPos.Z - z
+    return dx * dx + dy * dy + dz * dz
+end
+
 local function CountNearbyTrustNPCs(maxDist)
     local pPos = GetPlayerPos()
     if pPos == nil then
@@ -408,6 +419,8 @@ local function AutoRepair()
     end
 end
 
+local RUN_LOOTED_CHESTS = {}
+
 local function IsChestOpenable(obj)
     local ok, val = pcall(function()
         return obj ~= nil and obj.IsTargetable == true
@@ -437,7 +450,7 @@ local function FindNearbyChest(maxDist, skipKeys)
                     local pos = obj.Position
                     local dy = pos.Y - pPos.Y
                     if math.abs(dy) <= 15.0 then
-                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
                         if not (skipKeys and skipKeys[key]) then
                             local dx = pos.X - pPos.X
                             local dz = pos.Z - pPos.Z
@@ -457,40 +470,50 @@ end
 
 local function LootNearbyChests()
     yield("/wait 1.5")
-    local tried = {}
-    local skip = {}
     for _ = 1, 4 do
         if GetZoneId() ~= ZONE_ID or IsDead() then
             return
         end
-        local chest = FindNearbyChest(25.0, skip)
+        local chest = FindNearbyChest(25.0, RUN_LOOTED_CHESTS)
         if chest == nil then
             break
         end
 
         local pos = chest.Position
-        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
-        tried[key] = (tried[key] or 0) + 1
-
+        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
         yield("/echo [宝箱] 开启Boss宝箱...")
-        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
-        yield("/wait 0.8")
 
-        local okTarget = pcall(function()
-            Svc.Targets.Target = chest
-        end)
-        if not okTarget then
-            yield("/target 宝箱")
+        local interacted = false
+        for _ = 1, 2 do
+            yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
+            yield("/wait 0.8")
+
+            if DistSqTo(pos.X, pos.Y, pos.Z) <= 9.0 then
+                local okTarget = pcall(function()
+                    Svc.Targets.Target = chest
+                end)
+                if not okTarget then
+                    yield("/target 宝箱")
+                end
+                yield("/wait 0.3")
+
+                local tName = GetTargetName()
+                if tName ~= nil and string.find(tName, "宝箱") then
+                    local okInt = pcall(function()
+                        Entity.Target:Interact()
+                    end)
+                    if okInt then
+                        yield("/wait 1.0")
+                        interacted = true
+                        break
+                    end
+                end
+            end
         end
-        yield("/wait 0.3")
 
-        pcall(function()
-            Entity.Target:Interact()
-        end)
-        yield("/wait 1.2")
-
-        if not IsChestOpenable(chest) or tried[key] >= 2 then
-            skip[key] = true
+        RUN_LOOTED_CHESTS[key] = true
+        if not interacted then
+            yield("/echo [宝箱] 两次未能靠近或选中该宝箱，跳过")
         end
     end
 end
@@ -609,6 +632,7 @@ for run = 1, MAX_RUNS do
     end
 
     if GetZoneId() == ZONE_ID then
+        RUN_LOOTED_CHESTS = {}
         yield("/echo [阶段3] 已在副本内，开始执行路线")
         for idx, step in ipairs(STEPS) do
             if GetZoneId() ~= ZONE_ID or IsDead() then

@@ -12,8 +12,8 @@
 local ZONE_ID = 1345
 local MAX_RUNS = 50                 -- 最大循环刷本次数
 
-local LOOT_MID_CHESTS = true        -- 清完道中小怪后是否自动顺手开周围的道中宝箱
-local MID_CHEST_RANGE = 45.0        -- 道中宝箱扫描半径（米）；漏箱可调大，若误引下一波怪请调小
+local LOOT_MID_CHESTS = true        -- 道中自动开箱开关：true = 清完小怪后自动开周围宝箱，false = 关闭（只开Boss箱子）
+local MID_CHEST_RANGE = 45.0        -- 道中宝箱扫描半径（米，仅 LOOT_MID_CHESTS = true 时生效）；漏箱可调大，误引怪请调小
 
 local REPAIR_THRESHOLD = 30         -- 耐久低于多少百分比时才修（默认 30%）
 local REPAIR_MODE = "npc"           -- 修理模式："npc" = 找NPC修，"self" = 能工巧匠自修
@@ -445,6 +445,8 @@ local function AutoRepair()
     end
 end
 
+local RUN_LOOTED_CHESTS = {}
+
 local function IsChestOpenable(obj)
     local ok, val = pcall(function()
         return obj ~= nil and obj.IsTargetable == true
@@ -475,7 +477,7 @@ local function FindNearbyChest(maxDist, maxHeightDiff, skipKeys)
                     local pos = obj.Position
                     local dy = pos.Y - pPos.Y
                     if math.abs(dy) <= maxHeightDiff then
-                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
                         if not (skipKeys and skipKeys[key]) then
                             local dx = pos.X - pPos.X
                             local dz = pos.Z - pPos.Z
@@ -499,8 +501,6 @@ local function LootNearbyChests(maxDist, waitBefore, isMidChest)
         yield(string.format("/wait %.2f", waitBefore))
     end
 
-    local tried = {}
-    local skip = {}
     for _ = 1, 6 do
         if GetZoneId() ~= ZONE_ID or IsDead() then
             return
@@ -510,37 +510,46 @@ local function LootNearbyChests(maxDist, waitBefore, isMidChest)
             return
         end
 
-        local chest = FindNearbyChest(maxDist, 15.0, skip)
+        local chest = FindNearbyChest(maxDist, 15.0, RUN_LOOTED_CHESTS)
         if chest == nil then
             break
         end
 
         local pos = chest.Position
-        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
-        tried[key] = (tried[key] or 0) + 1
-
+        local key = string.format("%.1f_%.1f_%.1f", pos.X, pos.Y, pos.Z)
         yield(string.format("/echo [宝箱] 开启%s宝箱...", isMidChest and "道中" or ""))
-        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
-        yield("/wait 0.8")
 
-        local okTarget = pcall(function()
-            Svc.Targets.Target = chest
-        end)
-        if not okTarget then
-            yield("/target 宝箱")
+        local interacted = false
+        for _ = 1, 2 do
+            yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
+            yield("/wait 0.8")
+
+            if DistSqTo(pos.X, pos.Y, pos.Z) <= 9.0 then
+                local okTarget = pcall(function()
+                    Svc.Targets.Target = chest
+                end)
+                if not okTarget then
+                    yield("/target 宝箱")
+                end
+                yield("/wait 0.3")
+
+                local tName = GetTargetName()
+                if tName ~= nil and string.find(tName, "宝箱") then
+                    local okInt = pcall(function()
+                        Entity.Target:Interact()
+                    end)
+                    if okInt then
+                        yield("/wait 1.0")
+                        interacted = true
+                        break
+                    end
+                end
+            end
         end
-        yield("/wait 0.3")
 
-        pcall(function()
-            Entity.Target:Interact()
-        end)
-        yield("/wait 1.2")
-
-        if not IsChestOpenable(chest) then
-            skip[key] = true
-        elseif tried[key] >= 2 then
-            yield("/echo [宝箱] 两次尝试仍未打开，跳过该宝箱")
-            skip[key] = true
+        RUN_LOOTED_CHESTS[key] = true
+        if not interacted then
+            yield("/echo [宝箱] 两次未能靠近或选中该宝箱，跳过")
         end
     end
 end
@@ -723,6 +732,7 @@ for run = 1, MAX_RUNS do
     end
 
     if GetZoneId() == ZONE_ID then
+        RUN_LOOTED_CHESTS = {}
         yield("/echo [阶段3] 已在军工要地内，开始执行路线")
         for idx, step in ipairs(STEPS) do
             if GetZoneId() ~= ZONE_ID or IsDead() then
