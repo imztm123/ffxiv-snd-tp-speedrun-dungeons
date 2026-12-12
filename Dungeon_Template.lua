@@ -4,15 +4,18 @@
 
 -- ==================== 1. 基础配置 ====================
 local Config = {
-    ZoneId       = 0,           -- 必填：副本的地图ID (例如星海潜航是 978，军工要地是 1345)
-    Name         = "新副本",     -- 聊天框提示用，随便填
-    MaxRuns      = 50,          -- 刷几轮停
+    ZoneId        = 0,          -- 必填：副本的地图ID (例如星海潜航是 978，军工要地是 1345)
+    Name          = "新副本",    -- 聊天框提示用，随便填
+    MaxRuns       = 50,         -- 刷几轮停
 
-    RepairAt     = 30,          -- 耐久低于多少%才修
-    RepairMode   = "npc",       -- "npc" 找商人修 / "self" 自己用暗物质修
-    NpcName      = "杂用商人",   -- 找NPC修时的目标名字（提前站它旁边）
-    NpcMenuIndex = 5,           -- NPC对话里“修理”排第几项，从0开始数（纯修理工没菜单填0）
-    UseTpLoad    = false,       -- 怕退本偏移够不到NPC，可先在NPC旁 /tpsave，再把这里改 true
+    LootMidChests = false,      -- 清完道中小怪后顺手开周围道中箱子（清怪本可改 true，闪击跳怪本务必保持 false）
+    MidChestRange = 45.0,       -- 道中宝箱扫描半径（米）；漏箱可调大，若误引下一波怪请调小
+
+    RepairAt      = 30,         -- 耐久低于多少%才修
+    RepairMode    = "npc",      -- "npc" 找商人修 / "self" 自己用暗物质修
+    NpcName       = "杂用商人",  -- 找NPC修时的目标名字（提前站它旁边）
+    NpcMenuIndex  = 5,          -- NPC对话里“修理”排第几项，从0开始数（纯修理工没菜单填0）
+    UseTpLoad     = false,      -- 怕退本偏移够不到NPC，可先在NPC旁 /tpsave，再把这里改 true
 }
 
 -- ==================== 2. 副本路线 ====================
@@ -20,11 +23,11 @@ local Config = {
 --   s.Wait(x, y, z, 秒数, "备注")      普通等待（高空中转、等过图/滑梯、不拉怪的触发点）
 --   s.Pull(x, y, z, 秒数, "备注")      拉怪/触发定点等待（期间防自动走位、突进拉偏或吞传送）
 --   s.WaitNpc(x, y, z, "备注")         等3个亲信队友传过来（默认最多等15秒，可再加秒数）
---   s.Fight(x, y, z, "备注")           清小怪（打完脱战才走；若空场没怪会自动跳过，也可用作防漏怪回跳）
---   s.Boss(x, y, z, "老一")            打Boss，打完自动摸箱（若没刷出怪进不了战会直接中止本轮）
+--   s.Fight(x, y, z, "备注")           清小怪（打完脱战才走，开启 LootMidChests 时顺手摸周围道中箱子）
+--   s.Boss(x, y, z, "老一")            打Boss，打完自动摸Boss箱子（没刷怪进不了战会直接中止本轮）
 --   s.Reset(x, y, z)                   回安全点脱战清仇恨
 --   s.ResetNpc(x, y, z, "备注")        先脱战，再等亲信传过来
---   s.Chest(x, y, z)                   单独摸一次箱子（箱子离Boss太远时用）
+--   s.Chest(x, y, z)                   单独摸一次指定位置附近的箱子（箱子离清怪点太远时可手动补）
 --   s.Cutscene(x, y, z)                关底过场/退本前缓冲
 local function Route(s)
     -- 闪击本示例（只跳怪打Boss）：
@@ -80,7 +83,6 @@ local function waitUntil(checkFn, timeout, step)
     return checkFn()
 end
 
--- 兼容把秒数放第4位或备注放第4位两种写法，防止填反报错
 local function parseArgs(a, b, defaultSec)
     if type(a) == "number" then
         return a, b or ""
@@ -326,29 +328,78 @@ local function autoRepair()
 end
 
 -- -------------------- 摸箱 & 战斗 --------------------
-local function getChestId()
-    return safe(function()
-        local t = Svc.Targets.Target
-        if t and t.Name and string.find(tostring(t.Name), "宝箱") then
-            return tostring(t.EntityId)
-        end
-        return nil
-    end, nil)
+local function isChestOpenable(o)
+    return safe(function() return o ~= nil and o.IsTargetable == true end, false)
 end
 
-local function lootChests()
-    local tried = {}
-    yield("/wait 1.2")
-    for _ = 1, 3 do
-        yield("/target 宝箱")
-        yield("/wait 0.25")
-        local id = getChestId()
-        if not id or (tried[id] or 0) >= 2 then break end
-        tried[id] = (tried[id] or 0) + 1
-        yield("/ftptotar")
-        yield("/wait 0.4")
-        yield("/interact")
-        yield("/wait 1.0")
+local function findChest(maxDist, skip)
+    local p = getPlayerPos()
+    if not p then return nil end
+    local best, bestD2 = nil, maxDist * maxDist
+    pcall(function()
+        local len = Svc.Objects.Length
+        if type(len) ~= "number" then return end
+        for i = 0, len - 1 do
+            local o = Svc.Objects[i]
+            if o and o.Name and o.Position then
+                local name, kind = tostring(o.Name), tostring(o.ObjectKind)
+                if (string.find(name, "宝箱") or string.find(kind, "Treasure") or kind == "6") and isChestOpenable(o) then
+                    local pos = o.Position
+                    local dy = pos.Y - p.Y
+                    if math.abs(dy) <= 15.0 then
+                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        if not (skip and skip[key]) then
+                            local dx, dz = pos.X - p.X, pos.Z - p.Z
+                            local d2 = dx * dx + dy * dy + dz * dz
+                            if d2 <= bestD2 then
+                                best, bestD2 = o, d2
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    return best
+end
+
+-- 用实测稳定的内置 Interact 接口开箱，替代不可靠的 /interact
+local function lootChests(maxDist, waitBefore, isMidChest)
+    maxDist = maxDist or 25.0
+    if waitBefore and waitBefore > 0 then
+        yield(string.format("/wait %.2f", waitBefore))
+    end
+
+    local tried, skip = {}, {}
+    for _ = 1, 6 do
+        if getZone() ~= Config.ZoneId or isDead() then return end
+        if isMidChest and inCombat() then
+            log("[宝箱] 检测到战斗状态，停止继续搜索道中宝箱")
+            return
+        end
+
+        local chest = findChest(maxDist, skip)
+        if not chest then break end
+
+        local pos = chest.Position
+        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+        tried[key] = (tried[key] or 0) + 1
+
+        log(string.format("[宝箱] 开启%s宝箱...", isMidChest and "道中" or ""))
+        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, Config.ZoneId))
+        yield("/wait 0.8")
+
+        if not pcall(function() Svc.Targets.Target = chest end) then
+            yield("/target 宝箱")
+        end
+        yield("/wait 0.3")
+
+        pcall(function() Entity.Target:Interact() end)
+        yield("/wait 1.2")
+
+        if not isChestOpenable(chest) or tried[key] >= 2 then
+            skip[key] = true
+        end
     end
 end
 
@@ -374,6 +425,9 @@ local function waitCombat(engageTimeout, attackDelay, note, isBoss)
             return false
         end
         log(tag .. " 没触发战斗（可能已清空或未刷怪），继续下一步")
+        if Config.LootMidChests then
+            lootChests(Config.MidChestRange, 0.3, true)
+        end
         return true
     end
 
@@ -388,13 +442,15 @@ local function waitCombat(engageTimeout, attackDelay, note, isBoss)
 
     if isBoss then
         log(tag .. " 击杀完成，摸箱")
-        lootChests()
+        lootChests(25.0, 1.5, false)
     else
-        -- 防止两波小怪之间短暂脱战误判
         yield("/wait 1.0")
         while inCombat() do
             if isDead() or getZone() ~= Config.ZoneId then return false end
             yield("/wait 0.5")
+        end
+        if Config.LootMidChests then
+            lootChests(Config.MidChestRange, 0.3, true)
         end
     end
     return true
@@ -495,7 +551,7 @@ local function runRoute()
         elseif p.kind == "boss" then
             if not waitCombat(p.sec, 1.5, p.note, true) then return end
         elseif p.kind == "chest" then
-            lootChests()
+            lootChests(25.0, 0.5, false)
         elseif p.kind == "cutscene" then
             yield("/wait 2.0")
             waitUntil(function() return not isBusy() end, p.sec, 0.5)

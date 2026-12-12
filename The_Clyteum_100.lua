@@ -1,5 +1,5 @@
 -- ==========================================
--- 100级 7.5 军工要地 (地图ID: 1345) 自动刷本 + 开箱 + 智能维修完整脚本
+-- 100级 7.5 军工要地 (地图ID: 1345) 自动刷本 + 道中/Boss开箱 + 智能维修完整脚本
 -- 需求工具：国服中文客户端/SomethingNeedDoing v15.20/XteleportOnline/Bossmod/任意ACR
 -- 使用说明：
 -- 1. 剧情辅助器快捷键需设为 [ (OEM_4)，并提前手动打开选中一次【军工要地】
@@ -11,6 +11,9 @@
 -- ================= 用户自定义配置区 =================
 local ZONE_ID = 1345
 local MAX_RUNS = 50                 -- 最大循环刷本次数
+
+local LOOT_MID_CHESTS = true        -- 清完道中小怪后是否自动顺手开周围的道中宝箱
+local MID_CHEST_RANGE = 45.0        -- 道中宝箱扫描半径（米）；漏箱可调大，若误引下一波怪请调小
 
 local REPAIR_THRESHOLD = 30         -- 耐久低于多少百分比时才修（默认 30%）
 local REPAIR_MODE = "npc"           -- 修理模式："npc" = 找NPC修，"self" = 能工巧匠自修
@@ -138,7 +141,6 @@ local function DistSqTo(x, y, z)
     return dx * dx + dy * dy + dz * dz
 end
 
--- 拉怪/触发点专用：等待期间防 Bossmod AI / 突进技能拉偏，也兼顾 /stp 被吞自动补传
 local function WaitPinned(x, y, z, sec)
     local elapsed = 0
     local interval = 0.35
@@ -443,41 +445,103 @@ local function AutoRepair()
     end
 end
 
-local function GetTargetChestId()
-    local ok, info = pcall(function()
-        local t = Svc.Targets.Target
-        if t ~= nil and t.Name ~= nil then
-            local name = tostring(t.Name)
-            if string.find(name, "宝箱") then
-                return tostring(t.EntityId)
-            end
-        end
-        return nil
+local function IsChestOpenable(obj)
+    local ok, val = pcall(function()
+        return obj ~= nil and obj.IsTargetable == true
     end)
-    if ok then
-        return info
-    end
-    return nil
+    return ok and val
 end
 
-local function LootNearbyChests()
-    local triedIds = {}
-    yield("/wait 1.2")
-    for attempt = 1, 3 do
-        yield("/target 宝箱")
-        yield("/wait 0.25")
-        local chestId = GetTargetChestId()
-        if chestId == nil then
+local function FindNearbyChest(maxDist, maxHeightDiff, skipKeys)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return nil
+    end
+    local bestObj = nil
+    local bestDistSq = maxDist * maxDist
+    maxHeightDiff = maxHeightDiff or 15.0
+    pcall(function()
+        local len = Svc.Objects.Length
+        if type(len) ~= "number" then
+            return
+        end
+        for i = 0, len - 1 do
+            local obj = Svc.Objects[i]
+            if obj ~= nil and obj.Name ~= nil and obj.Position ~= nil then
+                local name = tostring(obj.Name)
+                local kind = tostring(obj.ObjectKind)
+                local isChest = string.find(name, "宝箱") or string.find(kind, "Treasure") or kind == "6"
+                if isChest and IsChestOpenable(obj) then
+                    local pos = obj.Position
+                    local dy = pos.Y - pPos.Y
+                    if math.abs(dy) <= maxHeightDiff then
+                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        if not (skipKeys and skipKeys[key]) then
+                            local dx = pos.X - pPos.X
+                            local dz = pos.Z - pPos.Z
+                            local d2 = dx * dx + dy * dy + dz * dz
+                            if d2 <= bestDistSq then
+                                bestDistSq = d2
+                                bestObj = obj
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+    return bestObj
+end
+
+local function LootNearbyChests(maxDist, waitBefore, isMidChest)
+    maxDist = maxDist or 25.0
+    if waitBefore and waitBefore > 0 then
+        yield(string.format("/wait %.2f", waitBefore))
+    end
+
+    local tried = {}
+    local skip = {}
+    for _ = 1, 6 do
+        if GetZoneId() ~= ZONE_ID or IsDead() then
+            return
+        end
+        if isMidChest and InCombat() then
+            yield("/echo [宝箱] 检测到战斗状态，停止继续搜索道中宝箱")
+            return
+        end
+
+        local chest = FindNearbyChest(maxDist, 15.0, skip)
+        if chest == nil then
             break
         end
-        if (triedIds[chestId] or 0) >= 2 then
-            break
+
+        local pos = chest.Position
+        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+        tried[key] = (tried[key] or 0) + 1
+
+        yield(string.format("/echo [宝箱] 开启%s宝箱...", isMidChest and "道中" or ""))
+        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
+        yield("/wait 0.8")
+
+        local okTarget = pcall(function()
+            Svc.Targets.Target = chest
+        end)
+        if not okTarget then
+            yield("/target 宝箱")
         end
-        triedIds[chestId] = (triedIds[chestId] or 0) + 1
-        yield("/ftptotar")
-        yield("/wait 0.4")
-        yield("/interact")
-        yield("/wait 1.0")
+        yield("/wait 0.3")
+
+        pcall(function()
+            Entity.Target:Interact()
+        end)
+        yield("/wait 1.2")
+
+        if not IsChestOpenable(chest) then
+            skip[key] = true
+        elseif tried[key] >= 2 then
+            yield("/echo [宝箱] 两次尝试仍未打开，跳过该宝箱")
+            skip[key] = true
+        end
     end
 end
 
@@ -499,6 +563,9 @@ local function HandleBattle(waitSec, label)
 
     if not InCombat() then
         yield("/echo [战斗] 未触发战斗（可能已提前清空或怪未刷新）: " .. label)
+        if LOOT_MID_CHESTS then
+            LootNearbyChests(MID_CHEST_RANGE, 0.3, true)
+        end
         return true
     end
 
@@ -522,6 +589,9 @@ local function HandleBattle(waitSec, label)
     end
 
     yield("/echo [战斗] 小怪清理完毕: " .. label)
+    if LOOT_MID_CHESTS then
+        LootNearbyChests(MID_CHEST_RANGE, 0.3, true)
+    end
     return true
 end
 
@@ -558,7 +628,7 @@ local function HandleBoss(waitSec, label)
     end
 
     yield("/echo [阶段] " .. label .. " 已击杀，搜索宝箱")
-    LootNearbyChests()
+    LootNearbyChests(25.0, 1.5, false)
     return true
 end
 
@@ -682,7 +752,7 @@ for run = 1, MAX_RUNS do
                     break
                 end
             elseif action == "chest" then
-                LootNearbyChests()
+                LootNearbyChests(25.0, 0.5, false)
             elseif action == "cutscene" then
                 HandleCutscene(sec)
             end

@@ -408,41 +408,90 @@ local function AutoRepair()
     end
 end
 
-local function GetTargetChestId()
-    local ok, info = pcall(function()
-        local t = Svc.Targets.Target
-        if t ~= nil and t.Name ~= nil then
-            local name = tostring(t.Name)
-            if string.find(name, "宝箱") then
-                return tostring(t.EntityId)
+local function IsChestOpenable(obj)
+    local ok, val = pcall(function()
+        return obj ~= nil and obj.IsTargetable == true
+    end)
+    return ok and val
+end
+
+local function FindNearbyChest(maxDist, skipKeys)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return nil
+    end
+    local bestObj = nil
+    local bestDistSq = maxDist * maxDist
+    pcall(function()
+        local len = Svc.Objects.Length
+        if type(len) ~= "number" then
+            return
+        end
+        for i = 0, len - 1 do
+            local obj = Svc.Objects[i]
+            if obj ~= nil and obj.Name ~= nil and obj.Position ~= nil then
+                local name = tostring(obj.Name)
+                local kind = tostring(obj.ObjectKind)
+                local isChest = string.find(name, "宝箱") or string.find(kind, "Treasure") or kind == "6"
+                if isChest and IsChestOpenable(obj) then
+                    local pos = obj.Position
+                    local dy = pos.Y - pPos.Y
+                    if math.abs(dy) <= 15.0 then
+                        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+                        if not (skipKeys and skipKeys[key]) then
+                            local dx = pos.X - pPos.X
+                            local dz = pos.Z - pPos.Z
+                            local d2 = dx * dx + dy * dy + dz * dz
+                            if d2 <= bestDistSq then
+                                bestDistSq = d2
+                                bestObj = obj
+                            end
+                        end
+                    end
+                end
             end
         end
-        return nil
     end)
-    if ok then
-        return info
-    end
-    return nil
+    return bestObj
 end
 
 local function LootNearbyChests()
-    local triedIds = {}
-    yield("/wait 1.2")
-    for attempt = 1, 3 do
-        yield("/target 宝箱")
-        yield("/wait 0.25")
-        local chestId = GetTargetChestId()
-        if chestId == nil then
+    yield("/wait 1.5")
+    local tried = {}
+    local skip = {}
+    for _ = 1, 4 do
+        if GetZoneId() ~= ZONE_ID or IsDead() then
+            return
+        end
+        local chest = FindNearbyChest(25.0, skip)
+        if chest == nil then
             break
         end
-        if (triedIds[chestId] or 0) >= 2 then
-            break
+
+        local pos = chest.Position
+        local key = string.format("%.1f_%.1f", pos.X, pos.Z)
+        tried[key] = (tried[key] or 0) + 1
+
+        yield("/echo [宝箱] 开启Boss宝箱...")
+        yield(string.format("/stp %.4f %.4f %.4f %d", pos.X, pos.Y, pos.Z, ZONE_ID))
+        yield("/wait 0.8")
+
+        local okTarget = pcall(function()
+            Svc.Targets.Target = chest
+        end)
+        if not okTarget then
+            yield("/target 宝箱")
         end
-        triedIds[chestId] = (triedIds[chestId] or 0) + 1
-        yield("/ftptotar")
-        yield("/wait 0.4")
-        yield("/interact")
-        yield("/wait 1.0")
+        yield("/wait 0.3")
+
+        pcall(function()
+            Entity.Target:Interact()
+        end)
+        yield("/wait 1.2")
+
+        if not IsChestOpenable(chest) or tried[key] >= 2 then
+            skip[key] = true
+        end
     end
 end
 
