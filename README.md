@@ -87,6 +87,8 @@
 - **📦 自动摸箱（真实开箱检测）**：Boss 击杀后不再靠 `/target 宝箱` + `/interact` 盲点，而是遍历 `Svc.Objects` 找 `宝箱 / Treasure` 类实体，先按距离和高度差（≤15 米）筛，再用 `IsTargetable` 判定是否还能开，然后精确 `/stp` 到箱边、直接给 `Svc.Targets.Target` 赋值并调 `Interact()`；箱子开完（不可再交互）就跳过，同一坐标最多试 2 次。
 - **🔧 实时耐久 + 双模式维修**：排本前读取穿戴装备最低耐久，低于阈值（默认 `30%`）才修，支持能工巧匠自修与 NPC 修理切换。
 - **👥 亲信 NPC 到位检测**：15 米内检测到 ≥3 个亲信 NPC 才继续，等不到会超时打日志后前进。
+- **🎯 Boss 选中改用 `/targetenemy` + 距离校验**：进 Boss 点先清空当前目标（`Svc.Targets.Target = nil`），再用原生 `/targetenemy` 选最近的敌人，读到目标距离后才开始 `/ac 自动攻击`；距离过远（>35 米）不会硬 `/ftptotar`，避免被拽到奇怪的位置。
+- **🚧 没触发战斗就原地停机**：Boss 等待窗口内一直没进战，会打一行告警后 `stopAll` **原地停机、不退本**，方便你直接看现场（漏怪 / Boss 没刷 / 站位不对），而不是退回主城再重排。
 
 ### ⚙️ 配置区
 
@@ -101,7 +103,7 @@ local REPAIR_MENU_INDEX = 5         -- 维修选项在NPC菜单里的编号（�
 local USE_XTP_TPLOAD = false        -- 若担心退本位置偏移，可先在NPC旁输入 /tpsave，再把这里改成 true
 ```
 
-`STEPS` 使用的路线动作：`wait`（停留）、`wait_npc`（等亲信到位）、`clear_aggro`（回起点脱战清仇恨）、`boss`（打 Boss + 摸箱）。
+`STEPS` 使用的路线动作：`wait`（停留）、`wait_npc`（等亲信到位）、`clear_aggro`（回起点脱战清仇恨）、`boss`（选中最近的敌人开打 + 摸箱，未进战则原地停机）。
 
 ---
 
@@ -117,6 +119,9 @@ local USE_XTP_TPLOAD = false        -- 若担心退本位置偏移，可先在NP
 - **📦 分段落箱 + 道中宝箱**：`chest` 步骤在指定位置主动搜箱；新增开关 `LOOT_MID_CHESTS`，清完小怪按 `MID_CHEST_RANGE`（默认 45 米）顺手把周围箱子收掉，避免为了漏掉的箱子再折返。
 - **🔍 开箱有检测，不是盲点**：会遍历对象表找 `宝箱 / Treasure` 实体，按距离 + 高度差 ≤15 米筛，再用 `IsTargetable` 判断这个箱子还能不能开（开过的直接进 skip 名单），开完校验一次，同一坐标最多试 2 次。
 - **🛑 上怪就停手**：道中开箱时一旦进入战斗状态立刻停止搜索并继续路线，不会为了摸箱被怪追着跑。
+- **🎯 选中敌人靠 `/targetenemy` + 距离判定**：小怪段和 Boss 段都会先清空目标再 `/targetenemy` 选最近的敌人，读到 `GetTargetDistSq()` 后才 `/ac 自动攻击`；小怪只在 20 米内、Boss 只在 35 米内才会补一次 `/ftptotar`。
+- **🚧 Boss 没进战就原地停机**：`HandleBoss` 返回三态 `ok / stop / abort` —— Boss 迟迟没进战返回 `stop`，脚本 `stopAll` **原地停下不退本**（现场排查漏怪或站位问题）；死亡 / 出本返回 `abort`；正常击杀返回 `ok` 并摸箱。
+- **🔁 传送带校验重试**：`SafeTeleport` 现在最多连发 3 次 `/stp`，每次用 `IsNearPos`（水平 3 米、垂直 12 米）校验是否到位，3 次都没到位会打一行「目标距离 xx 米」告警后继续，不会因为一次被吞就歪着往下跑。
 - **🔧 与 89 本完全一致的维修 / 排本逻辑**：换个文件就能用，配置项写法不变。
 
 ### ⚙️ 配置区
@@ -141,9 +146,9 @@ local USE_XTP_TPLOAD = false        -- 若担心退本位置偏移，可先在NP
 | --- | --- |
 | `wait` | 传送到点后停留 `sec` 秒 |
 | `wait_npc` | 等亲信 NPC 到位（15 米内 ≥3 个），最长 `sec` 秒 |
-| `battle` | 小怪战：自动选敌 + 自动攻击，打完继续 |
-| `boss` | Boss 战：等到进战斗，打完自动摸箱 |
-| `chest` | 主动搜索并开启周围宝箱（**有开箱检测**：只认还能交互的 `宝箱 / Treasure` 实体，开过的自动跳过） |
+| `battle` | 小怪战：清空目标 → `/targetenemy` 选敌 → 读到距离才开打；20 米内补一次 `/ftptotar` |
+| `boss` | Boss 战：同上（35 米内补传送），打完自动摸箱；**未进战返回 `stop` → 原地停机不退本** |
+| `chest` | 主动搜索并开启周围宝箱（**有开箱检测**：只认还能交互的 `宝箱 / Treasure` 实体；开过的按坐标记进本轮 `RUN_LOOTED_CHESTS`，整轮不再重复顶） |
 | `cutscene` | 等过场动画 / 读条结束（`IsBusy()`） |
 | `clear_aggro_npc` | 先脱战清仇恨（≤10s），再等亲信 NPC 到位 |
 | `pull_wait` | **拉怪 / 触发点专用**：驻守式等待，每 `0.35s` 检查一次位置，一旦偏离该点超过 **2.5 米**（被 Bossmod 自动走位、突进技能拽跑，或 `/stp` 被吞没生效）立刻补发 `/stp` 拉回原地站稳 |
@@ -201,8 +206,8 @@ end
 | `s.Wait(x,y,z,秒,"备注")` | 普通等待（高空中转、等过图/滑梯、不拉怪的触发点） | 秒数，默认 `1.0` |
 | `s.Pull(x,y,z,秒,"备注")` | **拉怪/触发定点驻守**：期间每 0.35s 校验位置，偏离超 2.5 米立刻补 `/stp` 拉回（防自动走位、突进、吞传送） | 秒数，默认 `2.0` |
 | `s.WaitNpc(x,y,z,"备注"[,秒])` | 等 ≥3 个亲信到位 | 超时，默认 `15s` |
-| `s.Fight(x,y,z,"备注"[,秒])` | 清小怪，打完脱战才走；**空场没怪会打日志跳过**，所以也能当防漏怪回跳用 | 进战超时，默认 `3s` |
-| `s.Boss(x,y,z,"备注"[,秒])` | 打 Boss，打完自动摸箱；**没刷出怪进不了战会告警并中止本轮** | 进战超时，默认 `10s` |
+| `s.Fight(x,y,z,"备注"[,秒])` | 清小怪：清目标 → `/targetenemy` → 有距离才开打，20 米内补一次 `/ftptotar`；**空场没怪会打日志跳过**，所以也能当防漏怪回跳用 | 进战超时，默认 `3s` |
+| `s.Boss(x,y,z,"备注"[,秒])` | 打 Boss：同样 `/targetenemy` 选中（35 米内补传送），打完自动摸箱；**没进战返回 `stop` → 原地停机不退本** | 进战超时，默认 `12s` |
 | `s.Reset(x,y,z[,秒])` | 回安全点脱战清仇恨 | 超时，默认 `12s` |
 | `s.ResetNpc(x,y,z,"备注"[,秒])` | 先脱战，再等亲信传过来 | 超时，默认 `15s` |
 | `s.Chest(x,y,z)` | 在该点附近开箱（有开箱检测：只认还能交互的 `宝箱 / Treasure`，开过的自动跳过；离 Boss 太远时用） | — |
@@ -217,7 +222,11 @@ end
 - **开箱有检测（不再是盲点 `/interact`）**：`findChest` 遍历 `Svc.Objects`，认名字含「宝箱」、`ObjectKind` 含 `Treasure` 或等于 `6` 的实体，按距离 + 高度差 ≤15 米筛最近的一个，再用 `IsTargetable` 判断是否还能开；开箱用 `Svc.Targets.Target = chest` + `Entity.Target:Interact()`，失败回退 `/target 宝箱`，同一坐标最多试 2 次，开过的进 `skip` 不再重复。
 - **道中宝箱可选**：`Config.LootMidChests = true` 时，`s.Fight` / 清小怪段结束后会按 `MidChestRange`（默认 45 米）顺手收箱；扫描期间一旦 `inCombat()` 立刻停手，不为了摸箱被怪追。
 - **拉怪防跑偏**：`s.Pull` 用 `waitPinned` 驻守——0.35 秒轮询一次，`distSqTo > 6.25`（2.5 米）就补发 `/stp`，被 Bossmod 自动走位、突进技能或吞指令拽走都能拉回来。
-- **漏怪兜底**：`s.Fight` 在等待窗口内没进战只打日志不中止（空场/已清空即跳过），所以可以放心多加一条“保险回跳”去补清漏掉的那批怪；而 `s.Boss` 没进战则直接告警 `中止本轮`，避免后面小怪/Boss 不刷新时傻等。
+- **漏怪兜底**：`s.Fight` 在等待窗口内没进战只打日志不中止（空场/已清空即跳过），所以可以放心多加一条“保险回跳”去补清漏掉的那批怪；`s.Boss` 没进战则返回 `stop` → 主循环 `stopAll` 原地停机（不退本），方便直接看现场。
+- **选中敌人用 `/targetenemy`**：`waitCombat` 先 `Svc.Targets.Target = nil` 清目标，再用原生 `/targetenemy` 选最近的敌人，`targetDistSq()` 有值才 `/ac 自动攻击`；小怪 20 米、Boss 35 米内各补一次 `/ftptotar`，远了不硬拉。
+- **三态返回值 `ok / stop / abort`**：Boss 没进战 → `stop`（`stopAll` 原地停机不退本）；死亡 / 出本 → `abort`（结束本轮并退本）；正常 → `ok`。
+- **`safeTp` 带校验重试**：连发最多 3 次 `/stp`，每次用 `isNearPos`（水平 3 米 / 垂直 12 米）确认，3 次都没到位会播报「目标距离 xx 米」再继续。
+- **开箱去重按整轮计**：`runRoute()` 每轮开始清空 `runLootedChests`，开过的箱子坐标整轮不再重复顶。
 - **进度播报**：每条路线执行前都会 `/echo [路线 i/N] 备注`，卡住时一眼能看出停在哪一步。
 - **自带全部修理修复**：先等脱战/空闲、`/gaction 修理` + `/通用技能 修理` 三次重试、修完用 `CheckNeedRepair` 校验耐久；没过就停机，不会带着坏装备进本。
 - **亲信检测走对象表**：剧情辅助器里 `Svc.Party` 是空的，模板直接扫 `Svc.Objects` 里 `SubKind == 9` 的战斗 NPC，比读队伍列表可靠。
@@ -229,9 +238,9 @@ end
 
 | 文件 | 说明 |
 | --- | --- |
-| `Star_ocean_89.lua` | 89 级「星海潜航」闪击练级脚本（640 行） |
-| `The_Clyteum_100.lua` | 100 级「军工要地」自动刷本脚本（765 行） |
-| `Dungeon_Template.lua` | 通用副本模板，改 Config + Route 即可套新副本（592 行） |
+| `Star_ocean_89.lua` | 89 级「星海潜航」闪击练级脚本（736 行） |
+| `The_Clyteum_100.lua` | 100 级「军工要地」自动刷本脚本（857 行） |
+| `Dungeon_Template.lua` | 通用副本模板，改 Config + Route 即可套新副本（665 行） |
 | `README.md` | 本说明文档 |
 
 所有脚本均为 **UTF-8 无 BOM / CRLF**，可直接被 SND 的 GitHub 导入读取。
@@ -239,6 +248,13 @@ end
 ---
 
 ## 🔄 更新日志
+
+### 2026-12-12（夜间）· 选中 Boss 指令重写 + 传送校验（三份脚本同步）
+- **`/battletarget` → 清目标 + `/targetenemy`**：进 Boss 点/小怪点先 `Svc.Targets.Target = nil`，再用原生 `/targetenemy` 选最近敌人；`GetTargetDistSq()` / `targetDistSq()` 读到距离后才 `/ac 自动攻击`，小怪 20 米、Boss 35 米内才补一次 `/ftptotar`，避免锁到远处目标或空放技能。
+- **Boss 未进战改为原地停机**：`HandleBoss` / `waitCombat` 改为三态返回 `ok / stop / abort`，未进战返回 `stop` 并置 `stopAll` —— 停在副本里不退还，方便现场看漏怪或站位；死亡/出本仍是 `abort`。
+- **传送带校验重试**：`SafeTeleport` / `safeTp` 连发最多 3 次 `/stp`，用 `IsNearPos`（水平 3 米 / 垂直 12 米）逐次校验，3 次未到位播报剩余距离后继续。
+- **Boss 开打等待放宽**：89 本 Boss 步骤 `10s → 12s`，100 本老一/老二 `12s`、老三 `15s`，给刷怪和读条多留余量。
+- **整轮开箱去重**：100 本与模板新增 `RUN_LOOTED_CHESTS` / `runLootedChests`，每轮开始清空，开过的箱子整轮不再重复顶。
 
 ### 2026-12-12（下午·二次更新）· 开箱去重升级：整轮记忆，彻底不重复开箱
 
@@ -250,6 +266,7 @@ end
 - **注释同步**：100 本 `LOOT_MID_CHESTS` / `MID_CHEST_RANGE`、模板 `LootMidChests` / `MidChestRange` 的说明补上「仅开关为 true 时生效」，避免误以为关掉开关也还会扫箱子。
 
 ### 2026-12-12（下午）· 开箱逻辑重写（三份脚本同步）
+
 - **开箱不再盲点**：原来的 `/target 宝箱` + `/interact` 换成对象表扫描 + 真实交互判定——`findChest` 认名字含「宝箱」/`Treasure`/`ObjectKind == 6` 的实体，按距离 + 高度差 ≤15 米挑最近的，`IsTargetable` 判定是否还能开，`Svc.Targets.Target = chest` 后调 `Entity.Target:Interact()`（失败回退 `/target 宝箱`）。
 - **开过的箱子自动跳过**：开完再校验一次可交互性，不可交互就写进 `skip`，同一坐标最多试 2 次；89 本单轮最多找 4 次、100 本最多 6 次，避免在已开的箱子上反复顶。
 - **100 本新增道中开箱开关**：`LOOT_MID_CHESTS`（默认 `true`）+ `MID_CHEST_RANGE`（默认 `45.0` 米），清完小怪顺手收周围箱子；扫描中一旦进战斗立即停手继续路线。

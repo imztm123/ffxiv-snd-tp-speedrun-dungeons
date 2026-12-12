@@ -24,7 +24,7 @@ local Config = {
 --   s.Pull(x, y, z, 秒数, "备注")      拉怪/触发定点等待（期间防自动走位、突进拉偏或吞传送）
 --   s.WaitNpc(x, y, z, "备注")         等3个亲信队友传过来（默认最多等15秒，可再加秒数）
 --   s.Fight(x, y, z, "备注")           清小怪（打完脱战才走，开启 LootMidChests 时顺手摸周围道中箱子）
---   s.Boss(x, y, z, "老一")            打Boss，打完自动摸Boss箱子（没刷怪进不了战会直接中止本轮）
+--   s.Boss(x, y, z, "老一")            打Boss，打完自动摸Boss箱子（若超时未进战会原地停机不退本）
 --   s.Reset(x, y, z)                   回安全点脱战清仇恨
 --   s.ResetNpc(x, y, z, "备注")        先脱战，再等亲信传过来
 --   s.Chest(x, y, z)                   单独摸一次指定位置附近的箱子（箱子离清怪点太远时可手动补）
@@ -42,7 +42,7 @@ local function Route(s)
     -- s.Pull(542.6068, 6.0001, -277.7454, 3.5, "拉第二批")
     -- s.Fight(562.6437, 6.0269, -204.4862, "回NPC身边清怪")
     -- s.Fight(542.6068, 6.0001, -277.7454, "保险回跳防漏怪", 3.5)
-    -- s.Boss(759.8558, 61.0000, -809.8893, "老三")
+    -- s.Boss(759.8558, 61.0000, -809.8893, "老三", 15.0)
     -- s.Cutscene(759.9755, 61.0664, -744.4114, "通关出口")
 end
 
@@ -108,6 +108,37 @@ local function distSqTo(x, y, z)
     if not p then return 0 end
     local dx, dy, dz = p.X - x, p.Y - y, p.Z - z
     return dx * dx + dy * dy + dz * dz
+end
+
+local function isNearPos(x, y, z)
+    local p = getPlayerPos()
+    if not p then return true end
+    local dx, dy, dz = p.X - x, p.Y - y, p.Z - z
+    return (dx * dx + dz * dz) <= 9.0 and math.abs(dy) <= 12.0
+end
+
+local function safeTp(x, y, z)
+    if getZone() ~= Config.ZoneId then return false end
+    for _ = 1, 3 do
+        yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, Config.ZoneId))
+        yield("/wait 0.45")
+        if isNearPos(x, y, z) then return true end
+    end
+    log(string.format("[警告] 传送3次仍未落到位 (距目标 %.1f米)", math.sqrt(distSqTo(x, y, z))))
+    return true
+end
+
+local function targetDistSq()
+    local p = getPlayerPos()
+    if not p then return nil end
+    return safe(function()
+        local t = Svc.Targets.Target
+        if t and t.Position then
+            local dx, dy, dz = t.Position.X - p.X, t.Position.Y - p.Y, t.Position.Z - p.Z
+            return dx * dx + dy * dy + dz * dz
+        end
+        return nil
+    end, nil)
 end
 
 -- 等待期间盯紧坐标，偏离超过 2.5 米立刻拉回，防自动走位/突进拽跑或传送被吞
@@ -258,7 +289,9 @@ local function repairByNpc()
 
     yield("/ftptotar")
     yield("/wait 0.5")
-    yield("/interact")
+    if not pcall(function() Entity.Target:Interact() end) then
+        yield("/interact")
+    end
     yield("/wait 0.8")
 
     for _ = 1, 3 do
@@ -416,17 +449,32 @@ local function lootChests(maxDist, waitBefore, isMidChest)
     end
 end
 
-local function waitCombat(engageTimeout, attackDelay, note, isBoss)
+local function waitCombat(engageTimeout, attackDelay, tpDelay, tpRange, note, isBoss)
     local tag = isBoss and "[Boss]" or "[小怪]"
     if note ~= "" then log(tag .. " 准备开打: " .. note) end
 
-    local t = 0
+    if not inCombat() then
+        pcall(function() Svc.Targets.Target = nil end)
+    end
+
+    local t, triedTp = 0, false
+    local tpRangeSq = tpRange * tpRange
     while not inCombat() and t < engageTimeout do
-        if isDead() or getZone() ~= Config.ZoneId then return false end
+        if isDead() or getZone() ~= Config.ZoneId then return "abort" end
         if t >= attackDelay then
-            yield("/battletarget")
-            yield("/wait 0.2")
-            yield("/ac 自动攻击")
+            if targetDistSq() == nil then
+                yield("/targetenemy")
+                yield("/wait 0.2")
+            end
+            local d2 = targetDistSq()
+            if d2 ~= nil then
+                if not triedTp and t >= tpDelay and d2 <= tpRangeSq then
+                    yield("/ftptotar")
+                    yield("/wait 0.3")
+                    triedTp = true
+                end
+                yield("/ac 自动攻击")
+            end
         end
         yield("/wait 0.5")
         t = t + 0.5
@@ -434,22 +482,22 @@ local function waitCombat(engageTimeout, attackDelay, note, isBoss)
 
     if not inCombat() then
         if isBoss then
-            log(tag .. " 警告：没触发战斗，可能前面漏怪卡进度了，中止本轮")
-            return false
+            log(tag .. " 警告：没触发战斗，已原地停机（不退本），请检查位置或是否漏怪")
+            return "stop"
         end
         log(tag .. " 没触发战斗（可能已清空或未刷怪），继续下一步")
         if Config.LootMidChests then
             lootChests(Config.MidChestRange, 0.3, true)
         end
-        return true
+        return "ok"
     end
 
     while inCombat() do
         if isDead() then
             log(tag .. " 阵亡，结束本轮")
-            return false
+            return "abort"
         end
-        if getZone() ~= Config.ZoneId then return false end
+        if getZone() ~= Config.ZoneId then return "abort" end
         yield("/wait 0.5")
     end
 
@@ -459,14 +507,14 @@ local function waitCombat(engageTimeout, attackDelay, note, isBoss)
     else
         yield("/wait 1.0")
         while inCombat() do
-            if isDead() or getZone() ~= Config.ZoneId then return false end
+            if isDead() or getZone() ~= Config.ZoneId then return "abort" end
             yield("/wait 0.5")
         end
         if Config.LootMidChests then
             lootChests(Config.MidChestRange, 0.3, true)
         end
     end
-    return true
+    return "ok"
 end
 
 -- -------------------- 进出副本 --------------------
@@ -533,7 +581,7 @@ local Step = {
     Reset    = function(x, y, z, a, b) add("reset",     x, y, z, a, b, 12.0) end,
     ResetNpc = function(x, y, z, a, b) add("reset_npc", x, y, z, a, b, 15.0) end,
     Fight    = function(x, y, z, a, b) add("fight",     x, y, z, a, b, 3.0)  end,
-    Boss     = function(x, y, z, a, b) add("boss",      x, y, z, a, b, 10.0) end,
+    Boss     = function(x, y, z, a, b) add("boss",      x, y, z, a, b, 12.0) end,
     Chest    = function(x, y, z, a, b) add("chest",     x, y, z, a, b, 1.0)  end,
     Cutscene = function(x, y, z, a, b) add("cutscene",  x, y, z, a, b, 10.0) end,
 }
@@ -541,13 +589,12 @@ local Step = {
 local function runRoute()
     runLootedChests = {}
     for i, p in ipairs(plan) do
-        if getZone() ~= Config.ZoneId or isDead() then return end
+        if getZone() ~= Config.ZoneId or isDead() then return "abort" end
 
         local label = p.note ~= "" and p.note or p.kind
         log(string.format("[路线 %d/%d] %s", i, #plan, label))
 
-        yield(string.format("/stp %.4f %.4f %.4f %d", p.x, p.y, p.z, Config.ZoneId))
-        yield("/wait 0.35")
+        safeTp(p.x, p.y, p.z)
 
         if p.kind == "wait" then
             yield("/wait " .. tostring(p.sec))
@@ -561,9 +608,11 @@ local function runRoute()
             if inCombat() then waitClearAggro(10.0, 0.5) end
             waitTrustNpcs(p.sec)
         elseif p.kind == "fight" then
-            if not waitCombat(p.sec, 0.8, p.note, false) then return end
+            local status = waitCombat(p.sec, 0.5, 1.5, 20.0, p.note, false)
+            if status ~= "ok" then return status end
         elseif p.kind == "boss" then
-            if not waitCombat(p.sec, 1.5, p.note, true) then return end
+            local status = waitCombat(p.sec, 1.0, 2.5, 35.0, p.note, true)
+            if status ~= "ok" then return status end
         elseif p.kind == "chest" then
             lootChests(25.0, 0.5, false)
         elseif p.kind == "cutscene" then
@@ -571,6 +620,7 @@ local function runRoute()
             waitUntil(function() return not isBusy() end, p.sec, 0.5)
         end
     end
+    return "ok"
 end
 
 -- -------------------- 主循环 --------------------
@@ -585,7 +635,10 @@ if #plan == 0 then
     return
 end
 
+local stopAll = false
+
 for run = 1, Config.MaxRuns do
+    if stopAll then break end
     log(string.format("[脚本] ====== 第 %d / %d 轮 (%s) ======", run, Config.MaxRuns, Config.Name))
 
     if getZone() ~= Config.ZoneId then
@@ -597,8 +650,14 @@ for run = 1, Config.MaxRuns do
     end
 
     if getZone() == Config.ZoneId then
-        runRoute()
+        local status = runRoute()
+        if status == "stop" then
+            stopAll = true
+            break
+        end
     end
+
+    if stopAll then break end
 
     if getZone() == Config.ZoneId then
         leaveDuty()

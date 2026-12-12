@@ -28,7 +28,7 @@ local STEPS = {
     {-3.042543, 200.0, 598.62427, "clear_aggro", 12.0, "飞回家清仇恨"},
     {-5.7527466, 600.0, 493.74884, "wait", 0.6, "老一高空中转"},
     {-5.7527466, 164.0, 493.74884, "wait_npc", 8.0, "老一门前等NPC"},
-    {-6.5739765, 164.0, 458.62057, "boss", 10.0, "老一"},
+    {-6.5739765, 164.0, 458.62057, "boss", 12.0, "老一"},
     {20.462208, -183.94244, 433.74725, "wait_npc", 12.0, "转场等NPC"},
     {29.498077, -185.07697, 424.86896, "wait", 1.0, "2-1"},
     {37.028297, 600.0, 384.21573, "wait", 0.6, "高空中转"},
@@ -41,7 +41,7 @@ local STEPS = {
     {-13.814037, -210.94873, 244.25769, "wait", 1.0, "落地"},
     {-12.40956, -211.18945, 238.82448, "wait", 1.0, "2-4"},
     {-3.042543, 200.0, 598.62427, "clear_aggro", 12.0, "起点清仇恨"},
-    {10.357671, -211.40504, 144.00778, "boss", 10.0, "老二"},
+    {10.357671, -211.40504, 144.00778, "boss", 12.0, "老二"},
     {12.785394, -211.24995, 91.81955, "wait", 1.0, "出口1"},
     {12.785, -211.25, 84.82, "wait_npc", 5.0, "移动等NPC"},
     {12.785, -211.25, 84.82, "wait", 6.0, "等滑梯触发"},
@@ -60,7 +60,7 @@ local STEPS = {
     {-19.246883, -238.76239, -417.82037, "wait", 1.0, "3-3"},
     {11.112543, -235.87373, -464.22455, "wait", 1.0, "老三门前"},
     {-3.042543, 200.0, 598.62427, "clear_aggro", 12.0, "回起点清仇恨"},
-    {11.383139, -236.0, -496.88745, "boss", 10.0, "老三"}
+    {11.383139, -236.0, -496.88745, "boss", 12.0, "老三"}
 }
 
 local function GetZoneId()
@@ -100,29 +100,6 @@ local function IsBusy()
     return CheckCond(35) or CheckCond(45) or CheckCond(51)
 end
 
-local function SafeTeleport(x, y, z)
-    if GetZoneId() ~= ZONE_ID then
-        return false
-    end
-    yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, ZONE_ID))
-    yield("/wait 0.35")
-    return true
-end
-
-local function WaitClearAggro(timeout)
-    yield("/echo [路线] 已回起点，等待彻底脱战清仇恨...")
-    local elapsed = 0
-    while InCombat() and elapsed < timeout do
-        if GetZoneId() ~= ZONE_ID or IsDead() then
-            return
-        end
-        yield("/wait 0.3")
-        elapsed = elapsed + 0.3
-    end
-    yield("/wait 1.0")
-    yield("/echo [路线] 仇恨已清干净，继续前进")
-end
-
 local function GetPlayerPos()
     local ok, pos = pcall(function()
         if Entity ~= nil and Entity.Player ~= nil and Entity.Player.Position ~= nil then
@@ -148,6 +125,46 @@ local function DistSqTo(x, y, z)
     local dy = pPos.Y - y
     local dz = pPos.Z - z
     return dx * dx + dy * dy + dz * dz
+end
+
+local function IsNearPos(x, y, z)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return true
+    end
+    local dx = pPos.X - x
+    local dy = pPos.Y - y
+    local dz = pPos.Z - z
+    return (dx * dx + dz * dz) <= 9.0 and math.abs(dy) <= 12.0
+end
+
+local function SafeTeleport(x, y, z)
+    if GetZoneId() ~= ZONE_ID then
+        return false
+    end
+    for _ = 1, 3 do
+        yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, ZONE_ID))
+        yield("/wait 0.45")
+        if IsNearPos(x, y, z) then
+            return true
+        end
+    end
+    yield(string.format("/echo [警告] 传送3次仍未落到位 (距目标 %.1f米)", math.sqrt(DistSqTo(x, y, z))))
+    return true
+end
+
+local function WaitClearAggro(timeout)
+    yield("/echo [路线] 已回起点，等待彻底脱战清仇恨...")
+    local elapsed = 0
+    while InCombat() and elapsed < timeout do
+        if GetZoneId() ~= ZONE_ID or IsDead() then
+            return
+        end
+        yield("/wait 0.3")
+        elapsed = elapsed + 0.3
+    end
+    yield("/wait 1.0")
+    yield("/echo [路线] 仇恨已清干净，继续前进")
 end
 
 local function CountNearbyTrustNPCs(maxDist)
@@ -214,6 +231,27 @@ local function GetTargetName()
     end)
     if ok then
         return name
+    end
+    return nil
+end
+
+local function GetTargetDistSq()
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return nil
+    end
+    local ok, d2 = pcall(function()
+        local t = Svc.Targets.Target
+        if t ~= nil and t.Position ~= nil then
+            local dx = t.Position.X - pPos.X
+            local dy = t.Position.Y - pPos.Y
+            local dz = t.Position.Z - pPos.Z
+            return dx * dx + dy * dy + dz * dz
+        end
+        return nil
+    end)
+    if ok then
+        return d2
     end
     return nil
 end
@@ -329,7 +367,9 @@ local function RepairByNPC()
 
     yield("/ftptotar")
     yield("/wait 0.5")
-    yield("/interact")
+    if not pcall(function() Entity.Target:Interact() end) then
+        yield("/interact")
+    end
     yield("/wait 0.8")
 
     local talkTry = 0
@@ -520,34 +560,54 @@ end
 
 local function HandleBoss(waitSec, label)
     yield("/echo [阶段] 已抵达 " .. label .. " 身前，准备开打")
+    if not InCombat() then
+        pcall(function() Svc.Targets.Target = nil end)
+    end
+
     local waited = 0
+    local triedTp = false
     while not InCombat() and waited < waitSec do
         if IsDead() or GetZoneId() ~= ZONE_ID then
-            return false
+            return "abort"
         end
-        if waited >= 1.5 then
-            yield("/battletarget")
-            yield("/wait 0.2")
-            yield("/ac 自动攻击")
+        if waited >= 1.0 then
+            if GetTargetDistSq() == nil then
+                yield("/targetenemy")
+                yield("/wait 0.2")
+            end
+            local d2 = GetTargetDistSq()
+            if d2 ~= nil then
+                if not triedTp and waited >= 2.5 and d2 <= 1225.0 then
+                    yield("/ftptotar")
+                    yield("/wait 0.3")
+                    triedTp = true
+                end
+                yield("/ac 自动攻击")
+            end
         end
         yield("/wait 0.5")
         waited = waited + 0.5
     end
 
+    if not InCombat() then
+        yield("/echo [阶段] 警告：" .. label .. " 未触发战斗，已原地停机（不退本），请检查位置或是否卡触发")
+        return "stop"
+    end
+
     while InCombat() do
         if IsDead() then
             yield("/echo [阶段] 角色阵亡，中止本轮")
-            return false
+            return "abort"
         end
         if GetZoneId() ~= ZONE_ID then
-            return false
+            return "abort"
         end
         yield("/wait 0.5")
     end
 
     yield("/echo [阶段] " .. label .. " 已击杀，搜索宝箱")
     LootNearbyChests()
-    return true
+    return "ok"
 end
 
 local function LeaveDuty()
@@ -619,7 +679,12 @@ local function QueueDutySupport()
     yield("/wait 3.0")
 end
 
+local stopAll = false
+
 for run = 1, MAX_RUNS do
+    if stopAll then
+        break
+    end
     yield(string.format("/echo [脚本] ====== 开始第 %d / %d 轮 ======", run, MAX_RUNS))
 
     if GetZoneId() ~= ZONE_ID then
@@ -639,6 +704,7 @@ for run = 1, MAX_RUNS do
                 break
             end
             local x, y, z, action, sec, remark = step[1], step[2], step[3], step[4], step[5], step[6]
+            yield(string.format("/echo [路线 %d/%d] %s", idx, #STEPS, remark))
 
             SafeTeleport(x, y, z)
 
@@ -647,15 +713,21 @@ for run = 1, MAX_RUNS do
             elseif action == "clear_aggro" then
                 WaitClearAggro(sec)
             elseif action == "wait_npc" then
-                yield("/echo [路线] 等待亲信NPC到位: " .. remark)
                 WaitForTrustNPCs(sec)
             elseif action == "boss" then
-                local ok = HandleBoss(sec, remark)
-                if not ok then
+                local status = HandleBoss(sec, remark)
+                if status == "stop" then
+                    stopAll = true
+                    break
+                elseif status ~= "ok" then
                     break
                 end
             end
         end
+    end
+
+    if stopAll then
+        break
     end
 
     if GetZoneId() == ZONE_ID then
