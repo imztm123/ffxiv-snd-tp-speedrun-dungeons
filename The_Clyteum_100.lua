@@ -22,10 +22,10 @@ local USE_XTP_TPLOAD = false        -- 若担心退本位置偏移，可先在NP
 local STEPS = {
     {-805.0087, 0.3000, 864.0624, "wait_npc", 15.0, "初始点"},
     {759.8560, 61.0000, -809.8890, "wait_npc", 15.0, "拉NPC点"},
-    {-804.7700, 0.0000, 806.3196, "wait", 5.0, "1区前推1"},
-    {-803.4830, 0.0819, 750.7736, "wait", 2.0, "1区前推2"},
+    {-804.7700, 0.0000, 806.3196, "pull_wait", 5.0, "1区前推1"},
+    {-803.4830, 0.0819, 750.7736, "pull_wait", 2.0, "1区前推2"},
     {-805.9538, 0.0000, 801.1730, "battle", 3.0, "1区小怪战1"},
-    {-766.5877, 0.2000, 721.9043, "wait", 1.0, "触发"},
+    {-766.5877, 0.2000, 721.9043, "pull_wait", 1.0, "触发"},
     {-614.7556, 0.0000, 574.9674, "wait_npc", 15.0, "拉扯2"},
     {-721.3480, 0.2000, 722.8240, "battle", 3.0, "1区小怪战2"},
     {759.8560, 61.0000, -809.8890, "wait_npc", 15.0, "拉npc"},
@@ -34,31 +34,32 @@ local STEPS = {
     {-610.6533, 0.0000, 568.9789, "boss", 10.0, "老一"},
     {-614.4762, 0.0000, 557.6616, "chest", 1.0, "老一箱子"},
     {-614.4762, 0.0000, 557.6616, "wait", 1.0, "传送点"},
-    {559.6305, -4.0215, 169.9075, "wait", 1.0, "2区触发"},
-    {560.3771, -3.6715, 138.3762, "wait", 7.0, "2区等待1"},
-    {558.7881, -5.0000, 86.2826, "wait", 3.0, "第二波小怪生成"},
+    {559.6305, -4.0215, 169.9075, "pull_wait", 1.0, "2区触发"},
+    {560.3771, -3.6715, 138.3762, "pull_wait", 7.0, "2区等待1"},
+    {558.7881, -5.0000, 86.2826, "pull_wait", 3.0, "第二波小怪生成"},
     {560.3770, -3.6710, 138.3760, "battle", 3.0, "2区小怪战1"},
-    {592.5869, -9.3870, 45.9547, "wait", 1.0, "触发"},
-    {609.2657, -7.7457, 37.3502, "wait", 0.5, "触发1"},
+    {592.5869, -9.3870, 45.9547, "pull_wait", 1.0, "触发"},
+    {609.2657, -7.7457, 37.3502, "pull_wait", 0.5, "触发1"},
     {-805.0087, 0.3000, 864.0624, "wait_npc", 15.0, "拉扯4"},
-    {646.8283, -7.5014, 6.4915, "wait", 2.0, "2区前推1"},
-    {656.6312, -0.7639, -30.9901, "wait", 2.0, "2区前推2"},
-    {648.2359, -7.4695, 1.5617, "wait", 2.0, "2区回拉"},
+    {646.8283, -7.5014, 6.4915, "pull_wait", 2.0, "2区前推1"},
+    {656.6312, -0.7639, -30.9901, "pull_wait", 2.0, "2区前推2"},
+    {648.2359, -7.4695, 1.5617, "pull_wait", 2.0, "2区回拉"},
     {650.6411, -7.5804, 5.5587, "battle", 3.0, "跳回远端清怪"},
-    {660.0140, 0.0250, -81.7910, "wait", 4.0, "老二门前等待"},
+    {660.0140, 0.0250, -81.7910, "pull_wait", 4.0, "老二门前等待"},
     {769.8104, 76.0000, -615.6989, "wait_npc", 15.0, "老二前拉NPC"},
     {661.2128, -15.0000, -140.8958, "boss", 15.0, "老二"},
     {647.4834, -15.0000, -150.5606, "chest", 1.0, "老二箱子"},
-    {562.6063, 6.0269, -218.6480, "wait", 3.0, "3区前推1"},
-    {542.6068, 6.0001, -277.7454, "wait", 3.0, "3区前推2"},
+    {562.6063, 6.0269, -218.6480, "pull_wait", 3.0, "3区前推1"},
+    {542.6068, 6.0001, -277.7454, "pull_wait", 3.5, "3区前推2"},
     {562.6437, 6.0269, -204.4862, "battle", 3.0, "3区小怪战1"},
+    {542.6068, 6.0001, -277.7454, "battle", 3.5, "3区前段保险回跳"},
     {752.3461, 76.3500, -565.5452, "wait", 1.0, "出管道位置"},
     {-804.8117, 0.3000, 863.4124, "clear_aggro_npc", 15.0, "拉扯6"},
-    {769.8104, 76.0000, -615.6989, "wait", 7.0, "3区后段等待1"},
-    {757.8010, 76.1470, -699.1688, "wait", 1.5, "3区后段等待2"},
+    {769.8104, 76.0000, -615.6989, "pull_wait", 7.0, "3区后段等待1"},
+    {757.8010, 76.1470, -699.1688, "pull_wait", 2.0, "3区后段等待2"},
     {759.4576, 76.3501, -609.1590, "battle", 3.0, "3区小怪战2"},
     {-805.0087, 0.3000, 864.0624, "clear_aggro_npc", 15.0, "拉扯7"},
-    {757.8010, 76.1470, -699.1690, "battle", 3.0, "保险回跳清怪"},
+    {757.8010, 76.1470, -699.1690, "battle", 3.0, "3区后段保险回跳"},
     {-805.0090, 0.3000, 864.0620, "clear_aggro_npc", 15.0, "老三前拉扯"},
     {759.8558, 61.0000, -809.8893, "boss", 10.0, "老三"},
     {759.9755, 61.0664, -744.4114, "cutscene", 10.0, "通关出口"}
@@ -124,6 +125,37 @@ local function GetPlayerPos()
         return pos
     end
     return nil
+end
+
+local function DistSqTo(x, y, z)
+    local pPos = GetPlayerPos()
+    if pPos == nil then
+        return 0
+    end
+    local dx = pPos.X - x
+    local dy = pPos.Y - y
+    local dz = pPos.Z - z
+    return dx * dx + dy * dy + dz * dz
+end
+
+-- 拉怪/触发点专用：等待期间防 Bossmod AI / 突进技能拉偏，也兼顾 /stp 被吞自动补传
+local function WaitPinned(x, y, z, sec)
+    local elapsed = 0
+    local interval = 0.35
+    while elapsed < sec do
+        if GetZoneId() ~= ZONE_ID or IsDead() then
+            return
+        end
+        if DistSqTo(x, y, z) > 6.25 then
+            yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, ZONE_ID))
+        end
+        local step = math.min(interval, sec - elapsed)
+        if step <= 0 then
+            break
+        end
+        yield(string.format("/wait %.2f", step))
+        elapsed = elapsed + step
+    end
 end
 
 local function CountNearbyTrustNPCs(maxDist)
@@ -456,13 +488,18 @@ local function HandleBattle(waitSec, label)
         if IsDead() or GetZoneId() ~= ZONE_ID then
             return false
         end
-        if waited >= 1.0 then
+        if waited >= 0.8 then
             yield("/battletarget")
             yield("/wait 0.2")
             yield("/ac 自动攻击")
         end
         yield("/wait 0.5")
         waited = waited + 0.5
+    end
+
+    if not InCombat() then
+        yield("/echo [战斗] 未触发战斗（可能已提前清空或怪未刷新）: " .. label)
+        return true
     end
 
     while InCombat() do
@@ -502,6 +539,11 @@ local function HandleBoss(waitSec, label)
         end
         yield("/wait 0.5")
         waited = waited + 0.5
+    end
+
+    if not InCombat() then
+        yield("/echo [阶段] 警告：" .. label .. " 未触发战斗（请检查前段是否有漏怪卡进度）")
+        return false
     end
 
     while InCombat() do
@@ -617,16 +659,17 @@ for run = 1, MAX_RUNS do
                 break
             end
             local x, y, z, action, sec, remark = step[1], step[2], step[3], step[4], step[5], step[6]
+            yield(string.format("/echo [路线 %d/%d] %s", idx, #STEPS, remark))
 
             SafeTeleport(x, y, z)
 
             if action == "wait" then
                 yield("/wait " .. tostring(sec))
+            elseif action == "pull_wait" then
+                WaitPinned(x, y, z, sec)
             elseif action == "wait_npc" then
-                yield("/echo [路线] 等待亲信NPC到位: " .. remark)
                 WaitForTrustNPCs(sec)
             elseif action == "clear_aggro_npc" then
-                yield("/echo [路线] 清仇恨并等待NPC: " .. remark)
                 WaitClearAggroAndNPC(sec)
             elseif action == "battle" then
                 local ok = HandleBattle(sec, remark)
