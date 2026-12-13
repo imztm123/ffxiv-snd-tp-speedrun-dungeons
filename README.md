@@ -706,7 +706,7 @@ local function isTpBlocked() return isBusy() or (Config.WaitMoveLock and cond(61
 - **新增 `The_Skydeep_Cenote_95.lua`**：95 级副本「神圣禁地深空天坑」（地图 ID `1194`）练级 + 幻化脚本，31 步路线（`ResetNpc` ×13 / `Fight` ×11 / `Wait` ×3 / `Boss` ×3 / `Cutscene` ×1）。
 - **单锚点管全程**：副本起点平地 `(180.49, -21.67, -47.81)`，避开 `Y=600/400` 高空点，距各波战斗点 123～463 米。
 - 配置默认 `LootMidChests = false`（想开用 40.0 半径）、`WaitMoveLock = true`；与其余脚本同一套骨架（41 个同名函数）。
-- 顺带核对命名：仓库内所有脚本与 README 已无「荣光秘境」，统一为「丛林竞流」（91 本 `Config.Name = "丛林竞流生息河岸"`）。
+- 顺带核对命名：仓库内所有脚本与 README 已统一为「丛林竞流」（91 本 `Config.Name = "丛林竞流生息河岸"`），旧译名已全部清除。
 
 ### 2026-12-13（晚间·三）· 新增 93 级「通天绝壁沃刻佐莫山」
 - **新增 `Worqor_Zormor_93.lua`**：93 级副本「通天绝壁沃刻佐莫山」（地图 ID `1193`）练级 + 幻化脚本，31 步路线（`Fight` ×12 / `ResetNpc` ×14 / `Boss` ×3 / `Wait` ×1 / `Cutscene` ×1）。
