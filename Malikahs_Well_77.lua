@@ -11,6 +11,7 @@ local Config = {
     LootBossChest = true,       -- 老三箱子开关：true = 打完自动摸，false = 不摸直接退（纯速刷经验/亲信等级推荐改 false）
     LootMidChests = false,      -- 闪击跳怪本务必保持 false
     MidChestRange = 45.0,       -- 占位配置，闪击本用不上
+    WaitMoveLock  = false,      -- 是否等待强制位移状态(61号)：副本里有管道、滑梯这类锁位移机关再打开
 
     RepairAt      = 30,         -- 装备耐久掉到多少%以下才修
     RepairMode    = "npc",      -- "npc" 找商人修 / "self" 自己掏暗物质修
@@ -39,12 +40,13 @@ local function safe(fn, fallback)
     return fallback
 end
 
-local function getZone()  return safe(function() return Svc.ClientState.TerritoryType end, 0) end
-local function cond(id)   return safe(function() return Svc.Condition[id] == true end, false) end
-local function addonOk(n) return safe(function() local a = Addons.GetAddon(n) return a ~= nil and a.Ready end, false) end
-local function inCombat() return cond(26) end
-local function isDead()   return cond(2) end
-local function isBusy()   return cond(35) or cond(45) or cond(51) end
+local function getZone()     return safe(function() return Svc.ClientState.TerritoryType end, 0) end
+local function cond(id)      return safe(function() return Svc.Condition[id] == true end, false) end
+local function addonOk(n)    return safe(function() local a = Addons.GetAddon(n) return a ~= nil and a.Ready end, false) end
+local function inCombat()    return cond(26) end
+local function isDead()      return cond(2) end
+local function isBusy()      return cond(35) or cond(45) or cond(51) end
+local function isTpBlocked() return isBusy() or (Config.WaitMoveLock and cond(61)) end
 
 local function objName(o)
     return safe(function()
@@ -116,23 +118,48 @@ local function isNearPos(x, y, z)
     return (dx * dx + dz * dz) <= 9.0 and math.abs(dy) <= 12.0
 end
 
+local function waitCanTp(timeout)
+    if not isTpBlocked() then return true end
+    log("[传送] 检测到管道/滑梯或过场禁传状态，先等状态结束再传...")
+    local ok = waitUntil(function()
+        return not isTpBlocked() or getZone() ~= Config.ZoneId or isDead()
+    end, timeout, 0.3)
+    if ok and getZone() == Config.ZoneId and not isDead() then
+        yield("/wait 0.3")
+        return true
+    end
+    return false
+end
+
 local function safeTp(x, y, z)
     if getZone() ~= Config.ZoneId then return false end
-    for _ = 1, 3 do
+    local tries, busyCount = 0, 0
+    while tries < 3 do
+        if getZone() ~= Config.ZoneId or isDead() then return false end
+        if isTpBlocked() then
+            if busyCount >= 2 or not waitCanTp(15.0) then break end
+            busyCount = busyCount + 1
+        end
+        tries = tries + 1
         yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, Config.ZoneId))
         yield("/wait 0.45")
         if isNearPos(x, y, z) then return true end
+        -- 刚发完传送发现自己正好被吸进管道/进过场，不算失败，等状态解除重来
+        if isTpBlocked() and busyCount < 2 then
+            tries = tries - 1
+        end
     end
+    if getZone() ~= Config.ZoneId or isDead() then return false end
     log(string.format("[传送] 试了3次还没落到位 (离目标还有 %.1f米)，先硬着头皮往下走", math.sqrt(distSqTo(x, y, z))))
     return true
 end
 
--- 拉怪点钉死坐标，偏出去 2.5 米就拽回来，防 ACR 突进或自动走位跑歪
+-- 拉怪点钉死坐标，偏出去 2.5 米就拽回来，期间遇到禁传状态不瞎刷
 local function waitPinned(x, y, z, sec)
     local t, step = 0, 0.35
     while t < sec do
         if getZone() ~= Config.ZoneId or isDead() then return end
-        if distSqTo(x, y, z) > 6.25 then
+        if not isTpBlocked() and distSqTo(x, y, z) > 6.25 then
             yield(string.format("/stp %.4f %.4f %.4f %d", x, y, z, Config.ZoneId))
         end
         local dt = math.min(step, sec - t)
@@ -581,7 +608,7 @@ local function waitCombat(engageTimeout, isBoss, note)
         if isDead() or getZone() ~= Config.ZoneId then return "abort" end
         if isBoss then
             if not lastSeenName then
-                log(tag .. " 周围30米没看到Boss，检查下位置或触发状态，原地停机不退本")
+                log(tag .. " 周围30米没看到Boss，八成是前面漏怪或没踩到触发点，原地停机不退本")
             else
                 log(tag .. " 明明看到 " .. lastSeenName .. " 了但一直没进战，原地停机不退本，检查下ACR")
             end
