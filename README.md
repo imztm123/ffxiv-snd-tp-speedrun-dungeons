@@ -24,7 +24,7 @@
 | 77 级「马利卡大井」老三速刷 | 跳过小怪 / 老一 / 老二，只打老三，练到 89 级 | `836` | [`Malikahs_Well_77.lua`](Malikahs_Well_77.lua) |
 | 89 级「星海潜航」闪击 | 89～100 级练级，跳过小怪只打 3 个 Boss | `978` | [`Star_ocean_89.lua`](Star_ocean_89.lua) |
 | 90 级「雪山奥窟」刷本 | 刷绝龙诗 BiS 装备，三个 Boss 全打 | `1097` | [`Lapis_Manalis_90.lua`](Lapis_Manalis_90.lua) |
-| 91 级「荣光秘境」练级+幻化 | 木筏段 + 三个 Boss 全清，练级顺路收幻化 | `1167` | [`Ihuykatumu_91.lua`](Ihuykatumu_91.lua) |
+| 91 级「丛林竞流」练级+幻化 | 木筏段 + 三个 Boss 全清，练级顺路收幻化 | `1167` | [`Ihuykatumu_91.lua`](Ihuykatumu_91.lua) |
 | 100 级「军工要地」刷本 | 满级刷本，含道中小怪战 + 宝箱 | `1345` | [`The_Clyteum_100.lua`](The_Clyteum_100.lua) |
 | 100 级「雾之迹」全流程 | 小怪 + 3 个 Boss 全清，道中箱全收 | `1314` | [`Mistwake_100.lua`](Mistwake_100.lua) |
 | 100 级「永护塔底」全流程 | 12 波小怪逐波清 + 3 个 Boss，每波回家拉亲信 | `1266` | [`The_Underkeep_100.lua`](The_Underkeep_100.lua) |
@@ -82,7 +82,7 @@
    https://github.com/imztm123/ffxiv-snd-tp-speedrun-dungeons/blob/main/Lapis_Manalis_90.lua
    ```
 
-   **91 级 荣光秘境（练级 + 幻化）：**
+   **91 级 丛林竞流（练级 + 幻化）：**
 
    ```text
    https://github.com/imztm123/ffxiv-snd-tp-speedrun-dungeons/blob/main/Ihuykatumu_91.lua
@@ -251,7 +251,7 @@ local Config = {
 
 ---
 
-## 4️⃣ 91 级「荣光秘境」练级 + 幻化（`Ihuykatumu_91.lua`）
+## 4️⃣ 91 级「丛林竞流」练级 + 幻化（`Ihuykatumu_91.lua`）
 
 91 级副本「荣光秘境」（地图 ID `1167`）的**练级兼幻化**脚本：木筏段三波怪、三个 Boss 全打。练级之余顺路收幻化（掉落装备），箱子默认也开着。
 
@@ -588,7 +588,7 @@ local function isTpBlocked() return isBusy() or (Config.WaitMoveLock and cond(61
 
 ## 🔄 更新日志
 
-### 2026-12-13（晚间·二）· 新增 91 级「荣光秘境」练级 + 幻化
+### 2026-12-13（晚间·二）· 新增 91 级「丛林竞流」练级 + 幻化
 - **新增 `Ihuykatumu_91.lua`**：91 级副本「荣光秘境」（地图 ID `1167`）练级 + 幻化脚本，30 步路线（`Fight` ×11 / `WaitNpc` ×10 / `Wait` ×5 / `Boss` ×3 / `Cutscene` ×1）。
 - 木筏段三波怪按 25 / 15 / 20 秒推进，再等 30 秒靠岸——秒数是给船到点留的余量，别改小。
 - 配置 `LootMidChests = true`、`MidChestRange = 30.0`（本内空间窄）、`WaitMoveLock = true`（木筏/高空传送），与其余脚本同一套骨架（41 个同名函数）。
